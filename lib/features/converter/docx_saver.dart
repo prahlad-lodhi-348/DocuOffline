@@ -1,63 +1,112 @@
 import 'dart:io';
-import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
-class SaveDocxResult {
-  const SaveDocxResult({
+import 'domain/converter.dart';
+
+class SaveArtifactResult {
+  const SaveArtifactResult({
+    required this.cachePath,
+    required this.uri,
+    required this.sizeBytes,
     required this.savedByUser,
-    required this.openablePath,
-    this.chosenLocation,
   });
 
+  final String cachePath;
+  final String? uri;
+  final int sizeBytes;
   final bool savedByUser;
-  final String openablePath;
-  final String? chosenLocation;
 }
 
-/// Saves `.docx` bytes to an app-internal copy and prompts the user to pick
-/// a destination using the platform file saver.
-Future<SaveDocxResult> saveDocxBytes({
-  required Uint8List bytes,
-  required String defaultFileName,
+Future<String> cacheSourceFile({
+  required String sourcePath,
+  required String sourceName,
 }) async {
-  final docsDir = await getApplicationDocumentsDirectory();
-  final internalCopy = File('${docsDir.path}/$defaultFileName');
-  await internalCopy.writeAsBytes(bytes, flush: true);
-
-  final isMobile = Platform.isAndroid || Platform.isIOS;
-  final savedPath = await FilePicker.platform.saveFile(
-    dialogTitle: 'Save Word document',
-    fileName: defaultFileName,
-    type: isMobile ? FileType.any : FileType.custom,
-    allowedExtensions: isMobile ? null : ['docx'],
-    // file_picker 8.x requires bytes on Android/iOS and forbids bytes on desktop.
-    bytes: isMobile ? bytes : null,
+  final directory = await getApplicationDocumentsDirectory();
+  final sourceDirectory = Directory('${directory.path}/source_files');
+  await sourceDirectory.create(recursive: true);
+  final safeName = sourceName.replaceAll(RegExp(r'[/\\]'), '_');
+  final destination = File(
+    '${sourceDirectory.path}/${DateTime.now().microsecondsSinceEpoch}_$safeName',
   );
+  await File(sourcePath).copy(destination.path);
+  return destination.path;
+}
 
-  if (savedPath == null) {
-    return SaveDocxResult(
+Future<SaveArtifactResult> saveArtifact({
+  required ConvertedArtifact artifact,
+  required bool promptForDestination,
+}) async {
+  final documents = await getApplicationDocumentsDirectory();
+  final cacheDirectory = Directory('${documents.path}/converted_files');
+  await cacheDirectory.create(recursive: true);
+  final safeName = artifact.fileName.replaceAll(RegExp(r'[/\\]'), '_');
+  final cachedFile = File(
+    '${cacheDirectory.path}/${DateTime.now().microsecondsSinceEpoch}_$safeName',
+  );
+  await cachedFile.writeAsBytes(artifact.bytes, flush: true);
+
+  if (!promptForDestination) {
+    return SaveArtifactResult(
+      cachePath: cachedFile.path,
+      uri: Uri.file(cachedFile.path).toString(),
+      sizeBytes: artifact.bytes.length,
       savedByUser: false,
-      openablePath: internalCopy.path,
     );
   }
 
-  if (!isMobile) {
-    final outPath = savedPath.toLowerCase().endsWith('.docx')
-        ? savedPath
-        : '$savedPath.docx';
-    await File(outPath).writeAsBytes(bytes, flush: true);
-    return SaveDocxResult(
-      savedByUser: true,
-      openablePath: outPath,
-      chosenLocation: outPath,
+  final extension = artifact.fileName.split('.').last;
+  final selectedLocation =
+      Platform.isAndroid
+          ? await const MethodChannel(
+            'docuoffline/files',
+          ).invokeMethod<String>('saveSafFile', {
+            'fileName': artifact.fileName,
+            'mimeType': artifact.mimeType,
+            'bytes': artifact.bytes,
+          })
+          : await FilePicker.platform.saveFile(
+            dialogTitle: 'Save ${artifact.fileName}',
+            fileName: artifact.fileName,
+            type: FileType.custom,
+            allowedExtensions: [extension],
+            bytes: Platform.isIOS ? artifact.bytes : null,
+          );
+
+  if (selectedLocation == null) {
+    return SaveArtifactResult(
+      cachePath: cachedFile.path,
+      uri: Uri.file(cachedFile.path).toString(),
+      sizeBytes: artifact.bytes.length,
+      savedByUser: false,
     );
   }
 
-  return SaveDocxResult(
+  String? uri;
+  if (selectedLocation.startsWith('content://')) {
+    uri = selectedLocation;
+  } else {
+    final selectedFile = File(selectedLocation);
+    final targetPath =
+        selectedLocation.endsWith('.$extension')
+            ? selectedLocation
+            : '$selectedLocation.$extension';
+    await File(targetPath).writeAsBytes(artifact.bytes, flush: true);
+    uri =
+        Platform.isAndroid
+            ? Uri.file(targetPath).toString()
+            : Uri.file(targetPath).toString();
+    if (await selectedFile.exists() && selectedFile.path != targetPath) {
+      await selectedFile.delete();
+    }
+  }
+
+  return SaveArtifactResult(
+    cachePath: cachedFile.path,
+    uri: uri,
+    sizeBytes: artifact.bytes.length,
     savedByUser: true,
-    openablePath:
-        savedPath.startsWith('content://') ? internalCopy.path : savedPath,
-    chosenLocation: savedPath,
   );
 }

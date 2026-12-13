@@ -1,32 +1,24 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:open_filex/open_filex.dart';
-import '../../../core/theme/app_theme.dart';
+import 'package:pdfrx/pdfrx.dart';
+
 import '../converter_service.dart';
+import '../data/file_opener.dart';
+import '../data/file_preview_reader.dart';
+import '../data/history_item.dart';
+import '../data/history_repository.dart';
 import '../docx_saver.dart';
-
-class _SessionConversion {
-  const _SessionConversion({
-    required this.fileName,
-    required this.pageCount,
-    required this.paragraphCount,
-    required this.openablePath,
-    required this.docxBytes,
-    required this.savedByUser,
-  });
-
-  final String fileName;
-  final int pageCount;
-  final int paragraphCount;
-  final String openablePath;
-  final Uint8List docxBytes;
-  final bool savedByUser;
-}
+import '../domain/converter.dart';
+import 'file_preview_page.dart';
+import '../../../l10n/generated/app_localizations.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({required this.onLocaleChanged, super.key});
+
+  final ValueChanged<Locale> onLocaleChanged;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -34,807 +26,731 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final _converter = ConverterService();
-  final _history = <_SessionConversion>[];
+  final _historyRepository = HistoryRepository();
+  final _searchController = TextEditingController();
+  final _inputFormats = const [
+    ConversionFormat.pdf,
+    ConversionFormat.image,
+    ConversionFormat.docx,
+    ConversionFormat.txt,
+  ];
+  final _outputFormats = const [
+    ConversionFormat.docx,
+    ConversionFormat.pdf,
+    ConversionFormat.txt,
+    ConversionFormat.jpg,
+    ConversionFormat.png,
+  ];
 
-  String status = 'Ready to convert photos or PDFs on-device.';
-  String? activeSourceName;
-  String? errorText;
-  _SessionConversion? latestResult;
-  bool busy = false;
+  List<HistoryItem> _history = [];
+  ConversionFormat _from = ConversionFormat.pdf;
+  ConversionFormat _to = ConversionFormat.docx;
+  String? _selectedPath;
+  String? _selectedName;
+  int? _selectedSize;
+  int? _selectedPages;
+  HistoryItem? _latestResult;
+  String _status = 'choose_formats';
+  String? _errorMessage;
+  String _searchQuery = '';
+  bool _busy = false;
+  bool _cancelRequested = false;
+  int _tabIndex = 0;
 
-  String _defaultDocxName(String inputName) {
-    final baseName = inputName.replaceAll(RegExp(r'\.[^.]+$'), '').trim();
-    return baseName.isEmpty ? 'converted.docx' : '$baseName.docx';
+  AppLocalizations get _strings => AppLocalizations.of(context);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
   }
 
-  void _triggerTapHaptic(AppPlatformStyle style) {
-    if (style == AppPlatformStyle.ios || style == AppPlatformStyle.android) {
-      HapticFeedback.selectionClick();
-    }
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
-  Future<void> _convertPhoto(AppPlatformStyle style) async {
-    if (busy) return;
-    _triggerTapHaptic(style);
-    final picked = await FilePicker.platform.pickFiles(type: FileType.image);
-    if (picked == null || picked.files.single.path == null) return;
-    final file = picked.files.single;
-
-    await _runConversion(
-      sourceName: file.name,
-      defaultFileName: _defaultDocxName(file.name),
-      convert: () => _converter.convertImageToDocx(
-        imagePath: file.path!,
-        onStatus: _updateStatus,
-      ),
-    );
-  }
-
-  Future<void> _convertPdf(AppPlatformStyle style) async {
-    if (busy) return;
-    _triggerTapHaptic(style);
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf'],
-    );
-    if (picked == null || picked.files.single.path == null) return;
-    final file = picked.files.single;
-
-    await _runConversion(
-      sourceName: file.name,
-      defaultFileName: _defaultDocxName(file.name),
-      convert: () => _converter.convertPdfToDocx(
-        pdfPath: file.path!,
-        onStatus: _updateStatus,
-      ),
-    );
-  }
-
-  void _updateStatus(String newStatus) {
-    if (mounted) {
-      setState(() => status = newStatus);
-    }
-  }
-
-  Future<void> _runConversion({
-    required String sourceName,
-    required String defaultFileName,
-    required Future<ConversionResult> Function() convert,
-  }) async {
-    setState(() {
-      busy = true;
-      activeSourceName = sourceName;
-      errorText = null;
-      status = 'Preparing...';
-    });
-
+  Future<void> _loadHistory() async {
     try {
-      final result = await convert();
-      if (!mounted) return;
+      final items = await _historyRepository.load();
+      final checked = <HistoryItem>[];
+      for (final item in items) {
+        checked.add(item.copyWith(isMissing: !await FileOpener.exists(item)));
+      }
+      if (mounted) setState(() => _history = checked);
+    } catch (error, stackTrace) {
+      debugPrint('Could not load conversion history: $error\n$stackTrace');
+      if (mounted) _showError(_strings.historyLoadError);
+    }
+  }
 
-      if (result.paragraphCount == 0 || result.docxBytes.isEmpty) {
-        setState(() {
-          status = 'No readable text was detected in "$sourceName".';
-        });
+  Future<void> _selectFile() async {
+    if (_busy) return;
+    final extensions = switch (_from) {
+      ConversionFormat.pdf => ['pdf'],
+      ConversionFormat.image => ['jpg', 'jpeg', 'png', 'heic', 'heif'],
+      ConversionFormat.docx => ['docx'],
+      ConversionFormat.txt => ['txt'],
+      ConversionFormat.jpg || ConversionFormat.png => const <String>[],
+    };
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: extensions,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+      final file = picked.files.single;
+      final path = file.path;
+      if (path == null) {
+        _showError(_strings.inputFileMissing);
         return;
       }
 
-      setState(() => status = 'Choose where to save $defaultFileName...');
-      final saveResult = await saveDocxBytes(
-        bytes: result.docxBytes,
-        defaultFileName: defaultFileName,
-      );
+      int? pages;
+      if (_from == ConversionFormat.pdf) {
+        final document = await PdfDocument.openFile(path);
+        pages = document.pages.length;
+        await document.dispose();
+      }
       if (!mounted) return;
-
-      final entry = _SessionConversion(
-        fileName: defaultFileName,
-        pageCount: result.pageCount,
-        paragraphCount: result.paragraphCount,
-        openablePath: saveResult.openablePath,
-        docxBytes: result.docxBytes,
-        savedByUser: saveResult.savedByUser,
-      );
-
       setState(() {
-        latestResult = entry;
-        _history.insert(0, entry);
-        if (_history.length > 6) {
-          _history.removeLast();
-        }
-        status = saveResult.savedByUser
-            ? 'Saved $defaultFileName successfully.'
-            : 'Save cancelled. A local copy is ready to open.';
+        _selectedPath = path;
+        _selectedName = file.name;
+        _selectedSize = file.size;
+        _selectedPages = pages;
+        _latestResult = null;
+        _errorMessage = null;
       });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          errorText = '$e';
-          status = 'Could not complete conversion.';
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          activeSourceName = null;
-        });
-      }
+    } catch (error, stackTrace) {
+      debugPrint('Could not select input file: $error\n$stackTrace');
+      _showError(_strings.inputReadError);
     }
   }
 
-  Future<void> _saveCopy(_SessionConversion item) async {
+  void _selectFrom(ConversionFormat format) {
+    if (_busy) return;
+    setState(() {
+      _from = format;
+      if (!_converter.canConvert(format, _to)) {
+        _to = _outputFormats.firstWhere(
+          (candidate) => _converter.canConvert(format, candidate),
+        );
+      }
+      _selectedPath = null;
+      _selectedName = null;
+      _selectedSize = null;
+      _selectedPages = null;
+      _latestResult = null;
+    });
+  }
+
+  void _swapFormats() {
+    if (!_converter.canConvert(_to, _from)) return;
+    setState(() {
+      final previousFrom = _from;
+      _from = _to;
+      _to = previousFrom;
+      _selectedPath = null;
+      _selectedName = null;
+      _selectedSize = null;
+      _selectedPages = null;
+    });
+  }
+
+  Future<void> _convert() async {
+    final path = _selectedPath;
+    final name = _selectedName;
+    if (_busy || path == null || name == null) return;
+
+    setState(() {
+      _busy = true;
+      _cancelRequested = false;
+      _errorMessage = null;
+      _status = 'preparing';
+    });
+
+    var conversionFinished = false;
     try {
-      final res = await saveDocxBytes(
-        bytes: item.docxBytes,
-        defaultFileName: item.fileName,
+      final result = await _converter.convert(
+        ConversionInput(path: path, displayName: name, format: _from),
+        _to,
+        onStatus: (status) {
+          if (mounted) setState(() => _status = status);
+        },
+        isCancelled: () => _cancelRequested,
       );
-      if (!mounted || !res.savedByUser) return;
-      setState(() {
-        status = 'Saved another copy of ${item.fileName}.';
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() => errorText = 'Could not save copy: $e');
+      conversionFinished = true;
+      if (_cancelRequested) throw const ConversionCancelled();
+      if (result.artifacts.isEmpty) {
+        throw const FormatException('No readable text was found.');
       }
-    }
-  }
+      final sourceCachePath = await cacheSourceFile(
+        sourcePath: path,
+        sourceName: name,
+      );
 
-  Future<void> _openFile(String path) async {
-    final res = await OpenFilex.open(path);
-    if (res.type != ResultType.done && mounted) {
+      final createdItems = <HistoryItem>[];
+      for (var i = 0; i < result.artifacts.length; i++) {
+        if (_cancelRequested) throw const ConversionCancelled();
+        final artifact = result.artifacts[i];
+        if (mounted) {
+          setState(() {
+            _status =
+                result.artifacts.length == 1
+                    ? 'save_file|${artifact.fileName}'
+                    : 'saving_image|${i + 1}|${result.artifacts.length}';
+          });
+        }
+        final saved = await saveArtifact(
+          artifact: artifact,
+          promptForDestination: true,
+        );
+        createdItems.add(
+          HistoryItem(
+            uri: saved.uri,
+            displayName: artifact.fileName,
+            sourceName: name,
+            mimeType: artifact.mimeType,
+            createdAt: DateTime.now(),
+            sizeBytes: saved.sizeBytes,
+            savedByUser: saved.savedByUser,
+            cachePath: saved.cachePath,
+            sourceCachePath: sourceCachePath,
+            fromFormat: _from,
+            toFormat: _to,
+            pageCount: result.pageCount,
+            paragraphCount: result.paragraphCount,
+          ),
+        );
+      }
+
+      final updatedHistory = [...createdItems.reversed, ..._history];
+      await _historyRepository.save(updatedHistory);
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
       setState(() {
-        errorText = 'No app found to open .docx (${res.message}). '
-            'Your saved file is still in the folder you selected.';
+        _history = updatedHistory;
+        _latestResult = createdItems.first;
+        _status =
+            createdItems.any((item) => item.savedByUser)
+                ? 'conversion_complete_saved'
+                : 'conversion_complete_private';
       });
+    } on ConversionCancelled {
+      if (mounted) setState(() => _status = 'conversion_cancelled');
+    } catch (error, stackTrace) {
+      debugPrint('Conversion failed: $error\n$stackTrace');
+      _showError(
+        error is FormatException
+            ? _strings.noReadableContent
+            : conversionFinished
+            ? _strings.saveResultFailed
+            : _strings.conversionFailed,
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final style = resolvePlatformStyle(theme.platform);
-    final isIos = style == AppPlatformStyle.ios;
-    final isMacos = style == AppPlatformStyle.macos;
+  void _cancelConversion() {
+    setState(() {
+      _cancelRequested = true;
+      _status = 'cancelling';
+    });
+  }
 
-    return Scaffold(
-      appBar: _buildAdaptiveAppBar(theme, scheme, style),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, viewport) {
-            final useMacosSplitPane = isMacos && viewport.maxWidth >= 760;
-            final scrollPhysics = isIos
-                ? const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  )
-                : const ClampingScrollPhysics();
-
-            if (useMacosSplitPane) {
-              return Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1040),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            physics: scrollPhysics,
-                            child: _buildMainColumn(
-                              theme: theme,
-                              scheme: scheme,
-                              style: style,
-                              showInlineHistory: false,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 20),
-                        SizedBox(
-                          width: 290,
-                          child: _DesktopHistorySidebar(
-                            history: _history,
-                            busy: busy,
-                            onOpen: _openFile,
-                            onSaveCopy: _saveCopy,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }
-
-            return SingleChildScrollView(
-              physics: scrollPhysics,
-              padding: EdgeInsets.fromLTRB(
-                isIos ? 16 : 20,
-                isMacos ? 20 : 10,
-                isIos ? 16 : 20,
-                28,
+  Future<void> _openFile(HistoryItem item) async {
+    try {
+      if (!await FileOpener.exists(item)) {
+        final updated = item.copyWith(isMissing: true);
+        _replaceHistoryItem(updated);
+        _showError(_strings.fileMissingAction);
+        return;
+      }
+      final path = await FileOpener.previewPath(item);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder:
+              (_) => FilePreviewPage(
+                path: path,
+                displayName: item.displayName,
+                mimeType: item.mimeType,
+                onShare: () => _shareFile(item),
+                onOpenExternally: () => _openExternally(item),
               ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 680),
-                  child: _buildMainColumn(
-                    theme: theme,
-                    scheme: scheme,
-                    style: style,
-                    showInlineHistory: true,
-                  ),
-                ),
-              ),
-            );
-          },
         ),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Could not preview converted file: $error\n$stackTrace');
+      if (mounted) _showError(_strings.previewError);
+    }
+  }
+
+  Future<void> _openSelectedFile() async {
+    final path = _selectedPath;
+    final name = _selectedName;
+    if (path == null || name == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder:
+            (_) => FilePreviewPage(
+              path: path,
+              displayName: name,
+              mimeType: _from.mimeType,
+            ),
       ),
     );
   }
 
-  PreferredSizeWidget _buildAdaptiveAppBar(
-    ThemeData theme,
-    ColorScheme scheme,
-    AppPlatformStyle style,
-  ) {
-    final isIos = style == AppPlatformStyle.ios;
-    final isMacos = style == AppPlatformStyle.macos;
-    final dividerColor = scheme.outlineVariant.withValues(alpha: 0.45);
-
-    if (isIos) {
-      return AppBar(
-        toolbarHeight: 54,
-        centerTitle: true,
-        title: Text(
-          'DocuOffline',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.2,
-          ),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: _OfflineBadge(theme: theme, style: style, compact: true),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(0.5),
-          child: Container(height: 0.5, color: dividerColor),
+  Future<void> _selectAnyFile() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(type: FileType.any);
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final path = file.path;
+      if (path == null || !await File(path).exists()) {
+        _showError(_strings.inputReadError);
+        return;
+      }
+      final mimeType = FilePreviewReader.mimeTypeForName(file.name);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder:
+              (_) => FilePreviewPage(
+                path: path,
+                displayName: file.name,
+                mimeType: mimeType,
+                onShare: () => _shareAnyFile(path, file.name, mimeType),
+                onOpenExternally:
+                    () => _openAnyFileExternally(path, file.name, mimeType),
+              ),
         ),
       );
+    } catch (error, stackTrace) {
+      debugPrint('Could not open selected file: $error\n$stackTrace');
+      if (mounted) _showError(_strings.inputReadError);
     }
+  }
 
-    if (isMacos) {
-      return AppBar(
-        toolbarHeight: 58,
-        title: Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  CupertinoIcons.doc_text_fill,
-                  color: scheme.primary,
-                  size: 17,
+  Future<void> _shareAnyFile(String path, String name, String mimeType) async {
+    try {
+      final stagedPath = await FileOpener.stageForExternalApp(path, name);
+      await FileOpener.sharePath(stagedPath, name, mimeType);
+    } catch (error, stackTrace) {
+      debugPrint('Could not share selected file: $error\n$stackTrace');
+      if (mounted) _showError(_strings.shareFailed);
+    }
+  }
+
+  Future<void> _openAnyFileExternally(
+    String path,
+    String name,
+    String mimeType,
+  ) async {
+    try {
+      final stagedPath = await FileOpener.stageForExternalApp(path, name);
+      final result = await FileOpener.openPath(stagedPath, mimeType);
+      if (!mounted || result == FileOpenResult.opened) return;
+      if (result == FileOpenResult.missing) {
+        _showError(_strings.fileMissingAction);
+        return;
+      }
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder:
+            (context) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      _strings.noAppFound,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(_strings.noAppDescription),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _shareAnyFile(path, name, mimeType);
+                      },
+                      icon: const Icon(Icons.share_rounded),
+                      label: Text(_strings.shareWithAnotherApp),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  'DocuOffline',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
+            ),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Could not open file in another app: $error\n$stackTrace');
+      if (mounted) _showError(_strings.previewError);
+    }
+  }
+
+  Future<void> _openExternally(HistoryItem item) async {
+    try {
+      final result = await FileOpener.open(item);
+      if (!mounted || result == FileOpenResult.opened) return;
+      if (result == FileOpenResult.missing) {
+        _replaceHistoryItem(item.copyWith(isMissing: true));
+        _showError(_strings.fileMissingAction);
+        return;
+      }
+      await _showOpenFallback(item);
+    } catch (error, stackTrace) {
+      debugPrint('Could not open file in external app: $error\n$stackTrace');
+      if (mounted) await _showOpenFallback(item);
+    }
+  }
+
+  Future<void> _showOpenFallback(HistoryItem item) async {
+    final strings = _strings;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder:
+          (context) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    strings.noAppFound,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                ),
+                  const SizedBox(height: 8),
+                  Text(
+                    strings.noAppDescription,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      _shareFile(item);
+                    },
+                    icon: const Icon(Icons.share_rounded),
+                    label: Text(strings.shareWithAnotherApp),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      _saveCopy(item);
+                    },
+                    icon: const Icon(Icons.save_alt_rounded),
+                    label: Text(strings.saveCopy),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      try {
+                        await FileOpener.openWordSearch();
+                      } catch (error, stackTrace) {
+                        debugPrint(
+                          'Could not open Play Store search: $error\n$stackTrace',
+                        );
+                        if (mounted) {
+                          _showError(strings.playStoreFailed);
+                        }
+                      }
+                    },
+                    child: Text(strings.playStoreWordWps),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'macOS',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+            ),
+          ),
+    );
+  }
+
+  Future<void> _shareFile(HistoryItem item) async {
+    try {
+      await FileOpener.share(item);
+    } catch (error, stackTrace) {
+      debugPrint('Could not share converted file: $error\n$stackTrace');
+      if (mounted) _showError(_strings.shareFailed);
+    }
+  }
+
+  Future<void> _saveCopy(HistoryItem item) async {
+    try {
+      final bytes = await FileOpener.readBytes(item);
+      await saveArtifact(
+        artifact: ConvertedArtifact(
+          bytes: bytes,
+          fileName: item.displayName,
+          mimeType: item.mimeType,
+        ),
+        promptForDestination: true,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Could not save another copy: $error\n$stackTrace');
+      if (mounted) _showError(_strings.copyFailed);
+    }
+  }
+
+  Future<void> _rename(HistoryItem item) async {
+    final controller = TextEditingController(text: item.displayName);
+    final name = await showDialog<String>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: Text(_strings.renameFile),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: InputDecoration(labelText: _strings.fileName),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(_strings.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, controller.text.trim()),
+                child: Text(_strings.rename),
               ),
             ],
           ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty) return;
+    final extension =
+        item.displayName.contains('.')
+            ? '.${item.displayName.split('.').last}'
+            : '';
+    final updatedName = name.endsWith(extension) ? name : '$name$extension';
+    final oldFile = File(item.cachePath);
+    final updatedPath =
+        '${oldFile.parent.path}/${DateTime.now().microsecondsSinceEpoch}_$updatedName';
+    try {
+      await oldFile.rename(updatedPath);
+    } catch (error, stackTrace) {
+      debugPrint('Could not rename converted file: $error\n$stackTrace');
+      if (mounted) _showError(_strings.renameFailed);
+      return;
+    }
+    final updated = item.copyWith(
+      displayName: updatedName,
+      cachePath: updatedPath,
+    );
+    _replaceHistoryItem(updated, previousCachePath: item.cachePath);
+    try {
+      await _historyRepository.save(_history);
+    } catch (error, stackTrace) {
+      debugPrint('Could not save renamed history entry: $error\n$stackTrace');
+      if (mounted) {
+        _showError(_strings.renameHistoryFailed);
+      }
+    }
+  }
+
+  Future<void> _reconvert(HistoryItem item) async {
+    if (!await File(item.sourceCachePath).exists()) {
+      _showError(_strings.sourceMissing);
+      return;
+    }
+    setState(() {
+      _from = item.fromFormat;
+      _to = item.toFormat;
+      _selectedPath = item.sourceCachePath;
+      _selectedName = item.sourceName;
+      _selectedSize = File(item.sourceCachePath).lengthSync();
+      _selectedPages = null;
+      _tabIndex = 0;
+    });
+  }
+
+  Future<void> _removeHistoryItem(HistoryItem item) async {
+    final updated =
+        _history.where((entry) => entry.cachePath != item.cachePath).toList();
+    setState(() {
+      _history = updated;
+      if (_latestResult?.cachePath == item.cachePath) _latestResult = null;
+    });
+    try {
+      await _historyRepository.save(updated);
+      final output = File(item.cachePath);
+      if (await output.exists()) await output.delete();
+      final stillUsed = updated.any(
+        (entry) => entry.sourceCachePath == item.sourceCachePath,
+      );
+      if (!stillUsed) {
+        final source = File(item.sourceCachePath);
+        if (await source.exists()) await source.delete();
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Could not remove history entry: $error\n$stackTrace');
+      if (mounted) _showError(_strings.removeHistoryFailed);
+    }
+  }
+
+  void _replaceHistoryItem(HistoryItem updated, {String? previousCachePath}) {
+    final oldCachePath = previousCachePath ?? updated.cachePath;
+    setState(() {
+      _history =
+          _history
+              .map((entry) => entry.cachePath == oldCachePath ? updated : entry)
+              .toList();
+      if (_latestResult?.cachePath == oldCachePath) {
+        _latestResult = updated;
+      }
+    });
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    setState(() => _errorMessage = message);
+  }
+
+  String _localizedStatus(String value, [AppLocalizations? strings]) {
+    final l10n = strings ?? _strings;
+    final parts = value.split('|');
+    final page = parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0;
+    final total = parts.length > 2 ? int.tryParse(parts[2]) ?? 0 : 0;
+    return switch (parts.first) {
+      'choose_formats' => l10n.chooseFormats,
+      'preparing' => l10n.preparing,
+      'cancelling' => l10n.cancelling,
+      'conversion_cancelled' => l10n.conversionCancelled,
+      'conversion_complete_saved' => l10n.conversionCompleteSaved,
+      'conversion_complete_private' => l10n.conversionCompletePrivate,
+      'recognizing_image' => l10n.statusRecognizingImage,
+      'opening_pdf' => l10n.statusOpeningPdf,
+      'extracting_page' => l10n.statusExtractingPage(page, total),
+      'ocr_page' => l10n.statusOcrPage(page, total),
+      'render_page' => l10n.statusRenderingPage(page, total),
+      'building_docx' => l10n.statusBuildingDocx,
+      'building_pdf' => l10n.statusBuildingPdf,
+      'save_file' => l10n.savingFile(parts.skip(1).join('|')),
+      'saving_image' => l10n.savingImage(page, total),
+      _ => value,
+    };
+  }
+
+  String _localizeDigits(String value) {
+    if (_strings.localeName != 'hi') return value;
+    const digits = ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'];
+    return value.replaceAllMapped(
+      RegExp(r'\d'),
+      (match) => digits[int.parse(match[0]!)],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final strings = _strings;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'DocuOffline',
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: _OfflineBadge(theme: theme, style: style),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: dividerColor),
-        ),
-      );
-    }
-
-    return AppBar(
-      toolbarHeight: 66,
-      title: Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.description_rounded,
-                color: scheme.primary,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Flexible(
-              child: Text(
-                'DocuOffline',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 16),
-          child: _OfflineBadge(theme: theme, style: style),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMainColumn({
-    required ThemeData theme,
-    required ColorScheme scheme,
-    required AppPlatformStyle style,
-    required bool showInlineHistory,
-  }) {
-    final isIos = style == AppPlatformStyle.ios;
-    final isMacos = style == AppPlatformStyle.macos;
-
-    final photoIcon = isIos || isMacos
-        ? CupertinoIcons.camera_viewfinder
-        : Icons.photo_camera_back_rounded;
-    final pdfIcon = isIos || isMacos
-        ? CupertinoIcons.doc_richtext
-        : Icons.picture_as_pdf_rounded;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _HeroHeader(theme: theme, scheme: scheme, style: style),
-        SizedBox(height: isIos ? 16 : 20),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 500;
-            final photoCard = _ActionCard(
-              title: 'Photo → Word',
-              subtitle: isMacos
-                  ? 'Run Apple Vision OCR on images to build an editable .docx.'
-                  : 'Pick or scan a document photo with on-device OCR.',
-              badgeText: isIos ? 'PHOTOS · FILES' : 'JPG · PNG · HEIC',
-              icon: photoIcon,
-              accentColor: scheme.primary,
-              style: style,
-              enabled: !busy,
-              onTap: () => _convertPhoto(style),
-            );
-            final pdfCard = _ActionCard(
-              title: 'PDF → Word',
-              subtitle:
-                  'Extract selectable text directly or OCR scanned pages automatically.',
-              badgeText: 'TEXT & SCANNED PDF',
-              icon: pdfIcon,
-              accentColor:
-                  isIos ? const Color(0xFF30B0C7) : const Color(0xFF0F766E),
-              style: style,
-              enabled: !busy,
-              onTap: () => _convertPdf(style),
-            );
-
-            if (isWide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: photoCard),
-                  const SizedBox(width: 14),
-                  Expanded(child: pdfCard),
-                ],
-              );
-            }
-            return Column(
-              children: [
-                photoCard,
-                SizedBox(height: isIos ? 10 : 12),
-                pdfCard,
-              ],
-            );
-          },
-        ),
-        SizedBox(height: isIos ? 14 : 16),
-        _StatusSection(
-          style: style,
-          busy: busy,
-          status: status,
-          activeSourceName: activeSourceName,
-          errorText: errorText,
-          latestResult: latestResult,
-          onDismissError: () => setState(() => errorText = null),
-          onOpenLatest: latestResult == null
-              ? null
-              : () => _openFile(latestResult!.openablePath),
-          onSaveAnother:
-              latestResult == null ? null : () => _saveCopy(latestResult!),
-        ),
-        if (showInlineHistory && _history.length > 1) ...[
-          const SizedBox(height: 20),
-          Text(
-            isIos ? 'RECENT IN THIS SESSION' : 'Recent in this session',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-              letterSpacing: isIos ? 0.5 : 0.1,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                for (var i = 0; i < _history.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 1,
-                      indent: isIos ? 52 : 0,
-                      color: scheme.outlineVariant.withValues(alpha: 0.45),
-                    ),
-                  ListTile(
-                    dense: true,
-                    leading: Icon(
-                      isIos
-                          ? CupertinoIcons.doc_text
-                          : Icons.article_outlined,
-                      color: scheme.primary,
-                    ),
-                    title: Text(
-                      _history[i].fileName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      '${_history[i].pageCount} '
-                      '${_history[i].pageCount == 1 ? 'page' : 'pages'}'
-                      ' · ${_history[i].paragraphCount} paragraphs',
-                    ),
-                    trailing: IconButton(
-                      tooltip: 'Open .docx',
-                      icon: Icon(
-                        isIos
-                            ? CupertinoIcons.share_up
-                            : Icons.open_in_new_rounded,
-                      ),
-                      onPressed: busy
-                          ? null
-                          : () => _openFile(_history[i].openablePath),
-                    ),
+          PopupMenuButton<Locale>(
+            tooltip: strings.language,
+            icon: const Icon(Icons.translate_rounded),
+            onSelected: widget.onLocaleChanged,
+            itemBuilder:
+                (context) => [
+                  PopupMenuItem(
+                    value: const Locale('en'),
+                    child: Text(strings.english),
+                  ),
+                  PopupMenuItem(
+                    value: const Locale('hi'),
+                    child: Text(strings.hindi),
                   ),
                 ],
-              ],
-            ),
           ),
-        ],
-        const SizedBox(height: 18),
-        _LimitationNote(theme: theme, scheme: scheme, style: style),
-      ],
-    );
-  }
-}
-
-class _OfflineBadge extends StatelessWidget {
-  const _OfflineBadge({
-    required this.theme,
-    required this.style,
-    this.compact = false,
-  });
-
-  final ThemeData theme;
-  final AppPlatformStyle style;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = theme.brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF0E2A21) : const Color(0xFFE7F7EF);
-    final fg = isDark ? const Color(0xFF6EE7B7) : const Color(0xFF0D6E48);
-    final icon = style == AppPlatformStyle.ios
-        ? CupertinoIcons.lock_shield_fill
-        : Icons.shield_outlined;
-
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 8 : 10,
-        vertical: compact ? 4 : 6,
-      ),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: fg.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: compact ? 13 : 15, color: fg),
-          const SizedBox(width: 5),
-          Text(
-            '100% Offline',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: fg,
-              fontSize: compact ? 11 : null,
-              fontWeight: FontWeight.w600,
-            ),
+          const Padding(
+            padding: EdgeInsets.only(right: 16),
+            child: _OfflineBadge(),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _HeroHeader extends StatelessWidget {
-  const _HeroHeader({
-    required this.theme,
-    required this.scheme,
-    required this.style,
-  });
-
-  final ThemeData theme;
-  final ColorScheme scheme;
-  final AppPlatformStyle style;
-
-  @override
-  Widget build(BuildContext context) {
-    final isIos = style == AppPlatformStyle.ios;
-    final isMacos = style == AppPlatformStyle.macos;
-    final isDark = theme.brightness == Brightness.dark;
-
-    if (isIos) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        child: IndexedStack(
+          index: _tabIndex,
           children: [
-            Text(
-              'Convert to Word',
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Turn photos and PDFs into editable .docx files privately on your iPhone.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.35,
-              ),
-            ),
+            _buildConvertPage(theme),
+            _buildHistoryPage(theme),
+            _buildOpenFilePage(theme),
           ],
         ),
-      );
-    }
-
-    return Container(
-      padding: EdgeInsets.all(isMacos ? 18 : 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(isMacos ? 12 : 20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? [const Color(0xFF1A2236), const Color(0xFF141A29)]
-              : [const Color(0xFFEDF2FF), const Color(0xFFF6F8FF)],
-        ),
-        border: Border.all(
-          color: scheme.primary.withValues(alpha: 0.16),
-        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Private, editable Word documents',
-            style: (isMacos
-                    ? theme.textTheme.titleLarge
-                    : theme.textTheme.headlineSmall)
-                ?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.4,
-            ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tabIndex,
+        onDestinationSelected: (index) => setState(() => _tabIndex = index),
+        destinations: [
+          NavigationDestination(
+            icon: Icon(Icons.swap_horiz_rounded),
+            label: strings.convertTab,
           ),
-          const SizedBox(height: 6),
-          Text(
-            isMacos
-                ? 'Convert local images and PDFs to .docx entirely on your Mac — no uploads, no tracking.'
-                : 'Turn photos and PDFs into editable .docx files entirely on your device — works in Airplane Mode.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
-              height: 1.4,
-            ),
+          NavigationDestination(
+            icon: Icon(Icons.history_rounded),
+            label: strings.historyTab,
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.folder_open_rounded),
+            label: strings.openFilesTab,
           ),
         ],
       ),
     );
   }
-}
 
-class _ActionCard extends StatefulWidget {
-  const _ActionCard({
-    required this.title,
-    required this.subtitle,
-    required this.badgeText,
-    required this.icon,
-    required this.accentColor,
-    required this.style,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final String badgeText;
-  final IconData icon;
-  final Color accentColor;
-  final AppPlatformStyle style;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  State<_ActionCard> createState() => _ActionCardState();
-}
-
-class _ActionCardState extends State<_ActionCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final isIos = widget.style == AppPlatformStyle.ios;
-    final isMacos = widget.style == AppPlatformStyle.macos;
-    final radius = isMacos ? 12.0 : (isIos ? 14.0 : 18.0);
-
-    return MouseRegion(
-      cursor: widget.enabled
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 180),
-        opacity: widget.enabled ? 1.0 : 0.55,
-        child: Card(
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radius),
-            side: BorderSide(
-              color: _hovered && widget.enabled
-                  ? widget.accentColor.withValues(alpha: 0.65)
-                  : (theme.cardTheme.shape is RoundedRectangleBorder
-                      ? (theme.cardTheme.shape! as RoundedRectangleBorder)
-                          .side
-                          .color
-                      : scheme.outlineVariant),
-            ),
-          ),
-          child: InkWell(
-            onTap: widget.enabled ? widget.onTap : null,
-            borderRadius: BorderRadius.circular(radius),
+  Widget _buildOpenFilePage(ThemeData theme) {
+    final strings = _strings;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Card(
             child: Padding(
-              padding: EdgeInsets.all(isMacos ? 16 : 18),
+              padding: const EdgeInsets.all(24),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: widget.accentColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(isMacos ? 10 : 12),
-                        ),
-                        child: Icon(
-                          widget.icon,
-                          color: widget.accentColor,
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerHighest.withValues(
-                                alpha: 0.6,
-                              ),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              widget.badgeText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                  Icon(
+                    Icons.folder_open_rounded,
+                    size: 52,
+                    color: theme.colorScheme.primary,
                   ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.title,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      Icon(
-                        isIos
-                            ? CupertinoIcons.chevron_right
-                            : Icons.arrow_forward_rounded,
-                        size: isIos ? 16 : 18,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 16),
                   Text(
-                    widget.subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      height: 1.4,
+                    strings.openFilesTitle,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    strings.openFilesDescription,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    onPressed: _selectAnyFile,
+                    icon: const Icon(Icons.file_open_rounded),
+                    label: Text(strings.browseFiles),
                   ),
                 ],
               ),
@@ -844,391 +760,777 @@ class _ActionCardState extends State<_ActionCard> {
       ),
     );
   }
-}
 
-class _StatusSection extends StatelessWidget {
-  const _StatusSection({
-    required this.style,
-    required this.busy,
-    required this.status,
-    required this.activeSourceName,
-    required this.errorText,
-    required this.latestResult,
-    required this.onDismissError,
-    required this.onOpenLatest,
-    required this.onSaveAnother,
-  });
-
-  final AppPlatformStyle style;
-  final bool busy;
-  final String status;
-  final String? activeSourceName;
-  final String? errorText;
-  final _SessionConversion? latestResult;
-  final VoidCallback onDismissError;
-  final VoidCallback? onOpenLatest;
-  final VoidCallback? onSaveAnother;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final isApple =
-        style == AppPlatformStyle.ios || style == AppPlatformStyle.macos;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (errorText != null) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: scheme.errorContainer,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  isApple
-                      ? CupertinoIcons.exclamationmark_circle_fill
-                      : Icons.error_outline_rounded,
-                  color: scheme.onErrorContainer,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    errorText!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onErrorContainer,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onDismissError,
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 18,
-                    color: scheme.onErrorContainer,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: busy
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (isApple)
-                            const CupertinoActivityIndicator(radius: 9)
-                          else
-                            const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.4,
-                              ),
-                            ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              activeSourceName ?? 'Converting document...',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: const LinearProgressIndicator(minHeight: 5),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        status,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  )
-                : latestResult != null
-                    ? _CompletedCardBody(
-                        style: style,
-                        status: status,
-                        result: latestResult!,
-                        onOpenLatest: onOpenLatest,
-                        onSaveAnother: onSaveAnother,
-                      )
-                    : Row(
-                        children: [
-                          Icon(
-                            isApple
-                                ? CupertinoIcons.info_circle
-                                : Icons.info_outline_rounded,
-                            size: 20,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              status,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CompletedCardBody extends StatelessWidget {
-  const _CompletedCardBody({
-    required this.style,
-    required this.status,
-    required this.result,
-    required this.onOpenLatest,
-    required this.onSaveAnother,
-  });
-
-  final AppPlatformStyle style;
-  final String status;
-  final _SessionConversion result;
-  final VoidCallback? onOpenLatest;
-  final VoidCallback? onSaveAnother;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final isIos = style == AppPlatformStyle.ios;
-    final successColor =
-        isDark ? const Color(0xFF6EE7B7) : const Color(0xFF0D6E48);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(
-              result.savedByUser
-                  ? (isIos
-                      ? CupertinoIcons.check_mark_circled_solid
-                      : Icons.check_circle_rounded)
-                  : (isIos
-                      ? CupertinoIcons.doc_text
-                      : Icons.description_outlined),
-              color: result.savedByUser ? successColor : scheme.primary,
-              size: 22,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                result.fileName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          status,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _MetricChip(
-              icon: isIos ? CupertinoIcons.layers : Icons.layers_outlined,
-              label:
-                  '${result.pageCount} ${result.pageCount == 1 ? 'page' : 'pages'}',
-            ),
-            _MetricChip(
-              icon: isIos ? CupertinoIcons.text_alignleft : Icons.notes_rounded,
-              label: '${result.paragraphCount} paragraphs',
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        if (isIos)
-          Column(
+  Widget _buildConvertPage(ThemeData theme) {
+    final strings = _strings;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              CupertinoButton.filled(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                borderRadius: BorderRadius.circular(12),
-                onPressed: onOpenLatest,
-                child: const Text('Open converted .docx'),
-              ),
-              const SizedBox(height: 8),
-              CupertinoButton(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(12),
-                onPressed: onSaveAnother,
-                child: Text(
-                  'Save copy to Files',
-                  style: TextStyle(color: scheme.primary),
+              Text(
+                strings.convertPrivately,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-            ],
-          )
-        else
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              FilledButton.icon(
-                onPressed: onOpenLatest,
-                icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                label: const Text('Open converted .docx'),
+              const SizedBox(height: 4),
+              Text(
+                strings.onDeviceOnly,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-              OutlinedButton.icon(
-                onPressed: onSaveAnother,
-                icon: const Icon(Icons.save_alt_rounded, size: 18),
-                label: const Text('Save copy'),
+              const SizedBox(height: 16),
+              _buildFormatSelector(theme),
+              const SizedBox(height: 12),
+              _buildSelectCard(theme),
+              if (_selectedPath != null) ...[
+                const SizedBox(height: 12),
+                _buildFilePreview(theme),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 54,
+                child: FilledButton.icon(
+                  onPressed: !_busy && _selectedPath != null ? _convert : null,
+                  icon: const Icon(Icons.auto_awesome_rounded),
+                  label: Text(
+                    _busy ? strings.convertingOffline : strings.convert,
+                  ),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                ),
               ),
+              const SizedBox(height: 12),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child:
+                    _busy
+                        ? _buildProgress(theme)
+                        : _latestResult != null
+                        ? _buildResultCard(theme, _latestResult!)
+                        : _buildStatus(theme),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 12),
+                _buildErrorCard(theme),
+              ],
             ],
           ),
-      ],
+        ),
+      ),
     );
   }
-}
 
-class _DesktopHistorySidebar extends StatelessWidget {
-  const _DesktopHistorySidebar({
-    required this.history,
-    required this.busy,
-    required this.onOpen,
-    required this.onSaveCopy,
-  });
-
-  final List<_SessionConversion> history;
-  final bool busy;
-  final Future<void> Function(String path) onOpen;
-  final Future<void> Function(_SessionConversion item) onSaveCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+  Widget _buildFormatSelector(ThemeData theme) {
     final scheme = theme.colorScheme;
-
+    final strings = _strings;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(strings.convertFrom, style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final format in _inputFormats)
+                  ChoiceChip(
+                    label: Text(
+                      format == ConversionFormat.image
+                          ? strings.imageExtensions
+                          : _formatLabel(format),
+                    ),
+                    selected: _from == format,
+                    onSelected: _busy ? null : (_) => _selectFrom(format),
+                    avatar: Icon(_formatIcon(format), size: 17),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(child: Divider(color: scheme.outlineVariant)),
+                IconButton(
+                  tooltip: strings.swapFormats,
+                  onPressed:
+                      !_busy && _converter.canConvert(_to, _from)
+                          ? _swapFormats
+                          : null,
+                  icon: const Icon(Icons.swap_vert_rounded),
+                ),
+                Expanded(child: Divider(color: scheme.outlineVariant)),
+              ],
+            ),
+            Text(strings.convertTo, style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final format in _outputFormats)
+                  _outputFormatChip(theme, format),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              strings.unsupportedHint,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _outputFormatChip(ThemeData theme, ConversionFormat format) {
+    final supported = _converter.canConvert(_from, format);
+    final strings = _strings;
+    return Tooltip(
+      message: supported ? _formatLabel(format) : strings.notSupported,
+      child: Semantics(
+        enabled: supported,
+        label:
+            supported
+                ? _formatLabel(format)
+                : '${_formatLabel(format)}, ${strings.notSupported}',
+        child: Column(
           mainAxisSize: MainAxisSize.min,
+          children: [
+            ChoiceChip(
+              avatar: Icon(_formatIcon(format), size: 17),
+              label: Text(_formatLabel(format)),
+              selected: _to == format,
+              onSelected:
+                  !_busy && supported
+                      ? (_) => setState(() {
+                        _to = format;
+                        _latestResult = null;
+                      })
+                      : null,
+            ),
+            if (!supported)
+              Text(
+                strings.notSupported,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSelectCard(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final strings = _strings;
+    return Semantics(
+      button: true,
+      label: strings.selectFileSemantics(_formatLabel(_from)),
+      child: CustomPaint(
+        painter: _DashedBorderPainter(color: scheme.outlineVariant, radius: 18),
+        child: Material(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            onTap: _busy ? null : _selectFile,
+            borderRadius: BorderRadius.circular(18),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+              child: Column(
+                children: [
+                  Icon(
+                    _selectedName == null
+                        ? Icons.cloud_upload_outlined
+                        : Icons.check_circle_outline_rounded,
+                    size: 36,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _selectedName ?? strings.selectFile,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    strings.browseDevice,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 6,
+                    children: [
+                      for (final label in _supportedExtensions)
+                        Chip(
+                          label: Text(label),
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<String> get _supportedExtensions => switch (_from) {
+    ConversionFormat.pdf => const ['PDF'],
+    ConversionFormat.image => const ['JPG', 'PNG', 'HEIC'],
+    ConversionFormat.docx => const ['DOCX'],
+    ConversionFormat.txt => const ['TXT'],
+    ConversionFormat.jpg || ConversionFormat.png => const [],
+  };
+
+  Widget _buildFilePreview(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final strings = _strings;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(_formatIcon(_from), color: scheme.primary, size: 28),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _selectedName ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    strings.pageSize(
+                      _formatBytes(_selectedSize ?? 0),
+                      _selectedPages == null
+                          ? strings.pagesDetectedDuringConversion
+                          : strings.pageCount(_selectedPages!),
+                    ),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: strings.preview,
+              onPressed: _openSelectedFile,
+              icon: const Icon(Icons.visibility_outlined),
+            ),
+            IconButton(
+              tooltip: strings.removeSelectedFile,
+              onPressed:
+                  _busy
+                      ? null
+                      : () => setState(() {
+                        _selectedPath = null;
+                        _selectedName = null;
+                        _selectedSize = null;
+                        _selectedPages = null;
+                      }),
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProgress(ThemeData theme) {
+    final strings = _strings;
+    return Card(
+      key: const ValueKey('progress'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const LinearProgressIndicator(minHeight: 5),
+            const SizedBox(height: 12),
+            Text(_localizedStatus(_status), style: theme.textTheme.bodyMedium),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _cancelConversion,
+                icon: const Icon(Icons.close_rounded),
+                label: Text(strings.cancel),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResultCard(ThemeData theme, HistoryItem item) {
+    final scheme = theme.colorScheme;
+    final strings = _strings;
+    return Card(
+      key: ValueKey(item.cachePath),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Icon(
-                  CupertinoIcons.clock,
-                  size: 16,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Session Files',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+                const Icon(Icons.check_circle_rounded, color: Colors.green),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    item.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            Text(
+              strings.conversionType(
+                _formatLabel(item.fromFormat),
+                _formatLabel(item.toFormat),
+              ),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [
+                _infoChip(strings.pageCount(item.pageCount)),
+                _infoChip(strings.paragraphCount(item.paragraphCount)),
+              ],
+            ),
             const SizedBox(height: 12),
-            if (history.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Text(
-                  'Converted .docx files in this session will appear here for quick access.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    height: 1.45,
-                  ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => _openFile(item),
+                  icon: const Icon(Icons.open_in_new_rounded),
+                  label: Text(strings.open),
                 ),
-              )
-            else
-              for (var i = 0; i < history.length; i++) ...[
-                if (i > 0)
-                  Divider(
-                    height: 16,
-                    color: scheme.outlineVariant.withValues(alpha: 0.45),
-                  ),
-                Row(
-                  children: [
-                    Icon(
-                      CupertinoIcons.doc_text,
-                      size: 18,
-                      color: scheme.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            history[i].fileName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Text(
-                            '${history[i].pageCount}p · '
-                            '${history[i].paragraphCount} para',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Open .docx',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                      onPressed:
-                          busy ? null : () => onOpen(history[i].openablePath),
-                    ),
-                    IconButton(
-                      tooltip: 'Save copy',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.save_alt_rounded, size: 17),
-                      onPressed: busy ? null : () => onSaveCopy(history[i]),
-                    ),
-                  ],
+                OutlinedButton.icon(
+                  onPressed: () => _shareFile(item),
+                  icon: const Icon(Icons.share_rounded),
+                  label: Text(strings.share),
+                ),
+                TextButton.icon(
+                  onPressed: () => _saveCopy(item),
+                  icon: const Icon(Icons.save_alt_rounded),
+                  label: Text(strings.saveCopy),
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatus(ThemeData theme) {
+    final strings = _strings;
+    return Card(
+      key: const ValueKey('status'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline_rounded, color: theme.colorScheme.primary),
+            const SizedBox(width: 12),
+            Expanded(child: Text(_localizedStatus(_status, strings))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorCard(ThemeData theme) {
+    final strings = _strings;
+    return Dismissible(
+      key: const ValueKey('conversion-error'),
+      direction: DismissDirection.horizontal,
+      onDismissed: (_) => setState(() => _errorMessage = null),
+      child: Card(
+        color: theme.colorScheme.errorContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(
+                Icons.error_outline_rounded,
+                color: theme.colorScheme.onErrorContainer,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _errorMessage!,
+                  style: TextStyle(color: theme.colorScheme.onErrorContainer),
+                ),
+              ),
+              if (_selectedPath != null && !_busy)
+                TextButton(onPressed: _convert, child: Text(strings.retry)),
+              IconButton(
+                tooltip: strings.dismiss,
+                onPressed: () => setState(() => _errorMessage = null),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHistoryPage(ThemeData theme) {
+    final strings = _strings;
+    final query = _searchQuery.toLowerCase();
+    final filtered =
+        _history
+            .where(
+              (item) =>
+                  item.displayName.toLowerCase().contains(query) ||
+                  '${_formatLabel(item.fromFormat)} ${_formatLabel(item.toFormat)}'
+                      .toLowerCase()
+                      .contains(query),
+            )
+            .toList();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+          child: TextField(
+            controller: _searchController,
+            onChanged: (value) => setState(() => _searchQuery = value),
+            decoration: InputDecoration(
+              hintText: strings.searchHistory,
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon:
+                  _searchQuery.isEmpty
+                      ? null
+                      : IconButton(
+                        tooltip: strings.clearSearch,
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child:
+              filtered.isEmpty
+                  ? _history.isEmpty
+                      ? _buildEmptyHistory(theme)
+                      : Center(
+                        child: Text(
+                          strings.noMatchingFiles,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                  : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder:
+                        (context, index) =>
+                            _historyTile(theme, filtered[index]),
+                  ),
+        ),
+      ],
+    );
+  }
+
+  Widget _historyTile(ThemeData theme, HistoryItem item) {
+    final scheme = theme.colorScheme;
+    final strings = _strings;
+    return Dismissible(
+      key: ValueKey(item.cachePath),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        decoration: BoxDecoration(
+          color: scheme.error,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Icon(Icons.delete_outline_rounded, color: scheme.onError),
+      ),
+      onDismissed: (_) => _removeHistoryItem(item),
+      child: Card(
+        child: ListTile(
+          minVerticalPadding: 12,
+          leading: CircleAvatar(
+            backgroundColor: _formatColor(item.toFormat, scheme),
+            child: Icon(_formatIcon(item.toFormat), color: Colors.white),
+          ),
+          title: Text(
+            item.displayName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                strings.conversionType(
+                  _formatLabel(item.fromFormat),
+                  _formatLabel(item.toFormat),
+                ),
+              ),
+              Text(
+                '${_formatDate(item.createdAt)} · ${_formatBytes(item.sizeBytes)}',
+              ),
+              if (item.isMissing)
+                Text(
+                  strings.fileMissing,
+                  style: TextStyle(
+                    color: scheme.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          trailing: PopupMenuButton<String>(
+            tooltip: strings.fileActions,
+            onSelected: (action) => _handleHistoryAction(action, item),
+            itemBuilder:
+                (context) => [
+                  if (!item.isMissing)
+                    PopupMenuItem(value: 'share', child: Text(strings.share)),
+                  if (!item.isMissing)
+                    PopupMenuItem(value: 'rename', child: Text(strings.rename)),
+                  if (item.isMissing)
+                    PopupMenuItem(
+                      value: 'reconvert',
+                      child: Text(strings.reconvert),
+                    ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(strings.removeFromHistory),
+                  ),
+                ],
+            icon: const Icon(Icons.more_vert_rounded),
+          ),
+          onTap: item.isMissing ? null : () => _openFile(item),
+          onLongPress: () => _showHistoryActions(item),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleHistoryAction(String action, HistoryItem item) async {
+    switch (action) {
+      case 'share':
+        await _shareFile(item);
+      case 'rename':
+        await _rename(item);
+      case 'reconvert':
+        await _reconvert(item);
+      case 'delete':
+        await _removeHistoryItem(item);
+    }
+  }
+
+  Future<void> _showHistoryActions(HistoryItem item) async {
+    final strings = _strings;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder:
+          (context) => SafeArea(
+            child: Wrap(
+              children: [
+                if (!item.isMissing)
+                  ListTile(
+                    leading: const Icon(Icons.share_rounded),
+                    title: Text(strings.share),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _shareFile(item);
+                    },
+                  ),
+                if (!item.isMissing)
+                  ListTile(
+                    leading: const Icon(Icons.edit_rounded),
+                    title: Text(strings.rename),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _rename(item);
+                    },
+                  ),
+                if (item.isMissing)
+                  ListTile(
+                    leading: const Icon(Icons.refresh_rounded),
+                    title: Text(strings.reconvert),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _reconvert(item);
+                    },
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded),
+                  title: Text(strings.removeFromHistory),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _removeHistoryItem(item);
+                  },
+                ),
+              ],
+            ),
+          ),
+    );
+  }
+
+  Widget _buildEmptyHistory(ThemeData theme) {
+    final strings = _strings;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.folder_open_rounded,
+              size: 64,
+              color: theme.colorScheme.primary.withValues(alpha: 0.65),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              strings.noConversions,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              strings.historyEmptyMessage,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoChip(String label) => Chip(
+    label: Text(label),
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+  );
+
+  IconData _formatIcon(ConversionFormat format) => switch (format) {
+    ConversionFormat.pdf => Icons.picture_as_pdf_rounded,
+    ConversionFormat.image ||
+    ConversionFormat.jpg ||
+    ConversionFormat.png => Icons.image_rounded,
+    ConversionFormat.docx => Icons.description_rounded,
+    ConversionFormat.txt => Icons.article_rounded,
+  };
+
+  String _formatLabel(ConversionFormat format) => switch (format) {
+    ConversionFormat.pdf => 'PDF',
+    ConversionFormat.image => _strings.image,
+    ConversionFormat.docx => 'DOCX',
+    ConversionFormat.txt => 'TXT',
+    ConversionFormat.jpg => 'JPG',
+    ConversionFormat.png => 'PNG',
+  };
+
+  Color _formatColor(ConversionFormat format, ColorScheme scheme) =>
+      switch (format) {
+        ConversionFormat.pdf => const Color(0xFFCE4545),
+        ConversionFormat.docx => const Color(0xFF3168C7),
+        ConversionFormat.txt => const Color(0xFF41815B),
+        _ => scheme.primary,
+      };
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '${_localizeDigits('$bytes')} B';
+    if (bytes < 1024 * 1024) {
+      return '${_localizeDigits((bytes / 1024).toStringAsFixed(1))} KB';
+    }
+    return '${_localizeDigits((bytes / (1024 * 1024)).toStringAsFixed(1))} MB';
+  }
+
+  String _formatDate(DateTime date) => _localizeDigits(
+    '${date.day.toString().padLeft(2, '0')}/'
+    '${date.month.toString().padLeft(2, '0')}/${date.year}',
+  );
+}
+
+class _OfflineBadge extends StatelessWidget {
+  const _OfflineBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final strings = AppLocalizations.of(context);
+    return Semantics(
+      label: strings.offlineSemantic,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: scheme.tertiaryContainer,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.shield_outlined, size: 15, color: scheme.tertiary),
+            const SizedBox(width: 5),
+            Text(
+              strings.offlineBadge,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: scheme.tertiary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ],
         ),
       ),
@@ -1236,82 +1538,36 @@ class _DesktopHistorySidebar extends StatelessWidget {
   }
 }
 
-class _MetricChip extends StatelessWidget {
-  const _MetricChip({required this.icon, required this.label});
+class _DashedBorderPainter extends CustomPainter {
+  const _DashedBorderPainter({required this.color, required this.radius});
 
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: scheme.onSurfaceVariant),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LimitationNote extends StatelessWidget {
-  const _LimitationNote({
-    required this.theme,
-    required this.scheme,
-    required this.style,
-  });
-
-  final ThemeData theme;
-  final ColorScheme scheme;
-  final AppPlatformStyle style;
+  final Color color;
+  final double radius;
 
   @override
-  Widget build(BuildContext context) {
-    final isApple =
-        style == AppPlatformStyle.ios || style == AppPlatformStyle.macos;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.42),
-        borderRadius: BorderRadius.circular(isApple ? 12 : 14),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            isApple ? CupertinoIcons.slider_horizontal_3 : Icons.tune_rounded,
-            size: 16,
-            color: scheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Editable text and page breaks are preserved. Complex layouts '
-              '(tables, multi-column formatting) may require manual adjustment.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  void paint(Canvas canvas, Size size) {
+    final paint =
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5;
+    final path =
+        Path()..addRRect(
+          RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
+        );
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final end = mathMin(distance + 8, metric.length);
+        canvas.drawPath(metric.extractPath(distance, end), paint);
+        distance = end + 5;
+      }
+    }
   }
+
+  double mathMin(double a, double b) => a < b ? a : b;
+
+  @override
+  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
+      color != oldDelegate.color || radius != oldDelegate.radius;
 }

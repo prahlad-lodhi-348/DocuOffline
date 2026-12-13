@@ -1,0 +1,196 @@
+{
+  "@@locale": "en",
+  "language": "Language",
+  "english": "English",
+  "hindi": "हिन्दी",
+  "offlineBadge": "100% Offline",
+  "offlineSemantic": "100 percent offline",
+  "convertTab": "Convert",
+  "historyTab": "History",
+  "openFilesTab": "Open",
+  "openFilesTitle": "Open and preview files",
+  "openFilesDescription": "Browse documents, spreadsheets, presentations, PDFs, images, and text files. Files without an in-app preview can be opened or shared with another app.",
+  "browseFiles": "Browse files",
+  "convertFrom": "Convert From",
+  "convertTo": "Convert To",
+  "image": "Image",
+  "imageExtensions": "JPG/PNG/HEIC",
+  "swapFormats": "Swap formats",
+  "notSupported": "Not supported",
+  "unsupportedHint": "Unsupported formats are shown in grey.",
+  "convertPrivately": "Convert files privately",
+  "onDeviceOnly": "Your documents stay on this device.",
+  "selectFile": "Select file",
+  "selectFileSemantics": "Select a {format} file",
+  "@selectFileSemantics": {
+    "placeholders": {
+      "format": {
+        "type": "String"
+      }
+    }
+  },
+  "browseDevice": "Tap to browse your device",
+  "removeSelectedFile": "Remove selected file",
+  "pagesDetectedDuringConversion": "Pages: detected during conversion",
+  "pageCount": "{count, plural, one{# page} other{# pages}}",
+  "@pageCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "convert": "Convert",
+  "convertingOffline": "Converting offline…",
+  "cancel": "Cancel",
+  "open": "Open",
+  "share": "Share",
+  "saveCopy": "Save copy",
+  "retry": "Retry",
+  "dismiss": "Dismiss",
+  "searchHistory": "Search history",
+  "clearSearch": "Clear search",
+  "noMatchingFiles": "No matching files",
+  "fileMissing": "File missing",
+  "fileActions": "File actions",
+  "rename": "Rename",
+  "renameFile": "Rename file",
+  "fileName": "File name",
+  "reconvert": "Re-convert",
+  "removeFromHistory": "Remove from history",
+  "noConversions": "No conversions yet",
+  "historyEmptyMessage": "Your converted files will appear here.",
+  "paragraphCount": "{count} paragraphs",
+  "@paragraphCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "conversionType": "{from} → {to}",
+  "@conversionType": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "chooseFormats": "Choose formats and select a file to begin.",
+  "historyLoadError": "Your saved history could not be loaded.",
+  "inputFileMissing": "This file could not be opened. Please choose another one.",
+  "inputReadError": "The selected file could not be read. Please try another.",
+  "preparing": "Preparing offline conversion…",
+  "savingFile": "Saving {fileName}…",
+  "@savingFile": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "savingImage": "Saving image {current}/{total}…",
+  "@savingImage": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "conversionCompleteSaved": "Conversion complete. Your files are saved.",
+  "conversionCompletePrivate": "Conversion complete. A private copy is ready to open.",
+  "conversionCancelled": "Conversion cancelled.",
+  "cancelling": "Cancelling conversion…",
+  "noReadableContent": "No readable content was found in this file.",
+  "conversionFailed": "Could not convert this file. Check the format and try again.",
+  "saveResultFailed": "Conversion finished, but the result could not be saved.",
+  "fileMissingAction": "This file is missing. Remove it or convert the source again.",
+  "noAppFound": "No app found",
+  "noAppDescription": "You can share the file with another app or save another copy.",
+  "shareWithAnotherApp": "Share/Send to another app",
+  "playStoreWordWps": "Find Word/WPS on Play Store",
+  "playStoreFailed": "Play Store could not be opened on this device.",
+  "shareFailed": "The file could not be shared.",
+  "copyFailed": "A copy could not be saved.",
+  "renameFailed": "This file could not be renamed.",
+  "renameHistoryFailed": "The renamed file could not be saved in history.",
+  "sourceMissing": "The original file is no longer available to convert again.",
+  "removeHistoryFailed": "This file could not be removed from history.",
+  "statusRecognizingImage": "Recognizing text offline…",
+  "statusOpeningPdf": "Opening PDF…",
+  "statusExtractingPage": "Extracting text… Page {page}/{total}",
+  "@statusExtractingPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "statusOcrPage": "Extracting text… OCR page {page}/{total}",
+  "@statusOcrPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "statusRenderingPage": "Rendering page {page}/{total}…",
+  "@statusRenderingPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "statusBuildingDocx": "Building Word document…",
+  "statusBuildingPdf": "Building PDF…",
+  "preview": "Preview",
+  "previewError": "This file could not be previewed.",
+  "previewNoText": "No readable text is available in this document.",
+  "previewUnsupported": "This file type cannot be previewed here. Try opening it in another app or share it.",
+  "previewTooLarge": "This file is too large to preview in the app.",
+  "openExternally": "Open in another app",
+  "previewTextTitle": "Document text",
+  "slideHeading": "Slide {number}",
+  "@slideHeading": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "sheetHeading": "Sheet {number}",
+  "@sheetHeading": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "pageSize": "{size} · {pages}",
+  "@pageSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "pages": {
+        "type": "String"
+      }
+    }
+  }
+}

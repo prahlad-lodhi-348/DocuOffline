@@ -1,3 +1,4 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="converted_files" path="converted_files/" />
+    <cache-path name="shared_preview_files" path="docuoffline_shared_files/" />
 </paths>
