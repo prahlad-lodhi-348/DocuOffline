@@ -110,3 +110,63 @@ Future<SaveArtifactResult> saveArtifact({
     savedByUser: true,
   );
 }
+
+class FolderFileEntry {
+  const FolderFileEntry({
+    required this.sourcePath,
+    required this.relativePath,
+    required this.displayName,
+    required this.mimeType,
+  });
+
+  final String sourcePath;
+  final String relativePath;
+  final String displayName;
+  final String mimeType;
+}
+
+/// Prompts the user for a destination folder and copies all [entries] there.
+/// Returns the number of files written, or `null` if cancelled.
+Future<int?> saveFilesToUserFolder(List<FolderFileEntry> entries) async {
+  if (entries.isEmpty) return 0;
+
+  if (Platform.isAndroid) {
+    return const MethodChannel('docuoffline/files').invokeMethod<int>(
+      'saveSafFolder',
+      {
+        'files': entries
+            .map(
+              (entry) => {
+                'path': entry.sourcePath,
+                'name': entry.displayName,
+                'mimeType': entry.mimeType,
+              },
+            )
+            .toList(),
+      },
+    );
+  }
+
+  final directoryPath = await FilePicker.platform.getDirectoryPath(
+    dialogTitle: 'Choose destination folder',
+  );
+  if (directoryPath == null) return null;
+
+  var count = 0;
+  for (final entry in entries) {
+    final source = File(entry.sourcePath);
+    if (!await source.exists()) continue;
+    final safeRelative = entry.relativePath
+        .split('/')
+        .where((part) => part.isNotEmpty && part != '.' && part != '..')
+        .join(Platform.pathSeparator);
+    final destination = File(
+      '$directoryPath${Platform.pathSeparator}'
+      '${safeRelative.isEmpty ? entry.displayName : safeRelative}',
+    );
+    await destination.parent.create(recursive: true);
+    await source.copy(destination.path);
+    count++;
+  }
+  return count;
+}

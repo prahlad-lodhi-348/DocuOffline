@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -13,8 +14,11 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private val channelName = "docuoffline/files"
     private val saveFileRequestCode = 0xD0C
+    private val saveFolderRequestCode = 0xD0D
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSaveBytes: ByteArray? = null
+    private var pendingFolderResult: MethodChannel.Result? = null
+    private var pendingFolderFiles: List<Map<String, String>>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -30,6 +34,7 @@ class MainActivity : FlutterActivity() {
                     "readUri" -> readUri(call, result)
                     "openWordSearch" -> openWordSearch(result)
                     "saveSafFile" -> saveSafFile(call, result)
+                    "saveSafFolder" -> saveSafFolder(call, result)
                     else -> result.notImplemented()
                 }
             }
@@ -105,7 +110,74 @@ class MainActivity : FlutterActivity() {
             }
             return
         }
+        if (requestCode == saveFolderRequestCode) {
+            val result = pendingFolderResult
+            val files = pendingFolderFiles
+            pendingFolderResult = null
+            pendingFolderFiles = null
+            if (result == null) return
+            val treeUri = data?.data
+            if (resultCode != RESULT_OK || treeUri == null || files == null) {
+                result.success(null)
+                return
+            }
+            try {
+                val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                var savedCount = 0
+                for (entry in files) {
+                    val sourcePath = entry["path"] ?: continue
+                    val displayName = entry["name"] ?: continue
+                    val mimeType = entry["mimeType"] ?: "application/octet-stream"
+                    val sourceFile = File(sourcePath)
+                    if (!sourceFile.exists()) continue
+                    val createdUri = DocumentsContract.createDocument(
+                        contentResolver,
+                        parentUri,
+                        mimeType,
+                        displayName,
+                    ) ?: continue
+                    contentResolver.openOutputStream(createdUri, "wt")?.use { output ->
+                        sourceFile.inputStream().use { input -> input.copyTo(output) }
+                        output.flush()
+                    }
+                    savedCount++
+                }
+                result.success(savedCount)
+            } catch (_: java.io.IOException) {
+                result.error("save_failed", "Could not save files to the selected folder.", null)
+            } catch (_: SecurityException) {
+                result.error("save_failed", "Could not save files to the selected folder.", null)
+            }
+            return
+        }
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun saveSafFolder(
+        call: io.flutter.plugin.common.MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        if (pendingFolderResult != null) {
+            result.error("save_in_progress", "A folder save is already in progress.", null)
+            return
+        }
+        @Suppress("UNCHECKED_CAST")
+        val files = call.argument<List<Map<String, String>>>("files")
+        if (files == null || files.isEmpty()) {
+            result.error("invalid_save_request", "No files to save.", null)
+            return
+        }
+        pendingFolderResult = result
+        pendingFolderFiles = files
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        try {
+            startActivityForResult(intent, saveFolderRequestCode)
+        } catch (_: ActivityNotFoundException) {
+            pendingFolderResult = null
+            pendingFolderFiles = null
+            result.error("save_unavailable", "No folder picker is available.", null)
+        }
     }
 
     private fun openFile(

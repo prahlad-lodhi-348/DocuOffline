@@ -587,6 +587,78 @@ abstract class AppLocalizations {
   /// **'Preview'**
   String get preview;
 
+  /// No description provided for @cropImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop image'**
+  String get cropImage;
+
+  /// No description provided for @compressImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Compress image'**
+  String get compressImage;
+
+  /// No description provided for @compressionPresets.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose compression level'**
+  String get compressionPresets;
+
+  /// No description provided for @smallFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Small file'**
+  String get smallFile;
+
+  /// No description provided for @smallFileDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'More compression and a smaller file'**
+  String get smallFileDescription;
+
+  /// No description provided for @balancedCompression.
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced'**
+  String get balancedCompression;
+
+  /// No description provided for @balancedCompressionDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'A balance between size and quality'**
+  String get balancedCompressionDescription;
+
+  /// No description provided for @highQualityCompression.
+  ///
+  /// In en, this message translates to:
+  /// **'High quality'**
+  String get highQualityCompression;
+
+  /// No description provided for @highQualityCompressionDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep more image detail'**
+  String get highQualityCompressionDescription;
+
+  /// No description provided for @compressingImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Compressing image offline…'**
+  String get compressingImage;
+
+  /// No description provided for @pngCompressionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'PNG remains lossless; compression may not reduce every image\'s size.'**
+  String get pngCompressionNote;
+
+  /// No description provided for @imageEditFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'This image could not be edited.'**
+  String get imageEditFailed;
+
   /// No description provided for @previewError.
   ///
   /// In en, this message translates to:
@@ -640,6 +712,354 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{size} · {pages}'**
   String pageSize(String size, String pages);
+
+  /// No description provided for @compressTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Compress'**
+  String get compressTab;
+
+  /// No description provided for @compressMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Compress'**
+  String get compressMode;
+
+  /// No description provided for @decompressMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Decompress'**
+  String get decompressMode;
+
+  /// No description provided for @compressTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Compress & extract offline'**
+  String get compressTitle;
+
+  /// No description provided for @compressSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shrink files into archives, reduce PDF or image size, or extract existing archives.'**
+  String get compressSubtitle;
+
+  /// No description provided for @compressTargetArchive.
+  ///
+  /// In en, this message translates to:
+  /// **'Archive'**
+  String get compressTargetArchive;
+
+  /// No description provided for @compressTargetPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF'**
+  String get compressTargetPdf;
+
+  /// No description provided for @compressTargetImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Image'**
+  String get compressTargetImage;
+
+  /// No description provided for @addFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Add files'**
+  String get addFiles;
+
+  /// No description provided for @addFilesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Select one or multiple files to pack offline'**
+  String get addFilesSubtitle;
+
+  /// No description provided for @selectedFilesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{# file selected} other{# files selected}}'**
+  String selectedFilesCount(int count);
+
+  /// No description provided for @archiveFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Archive format'**
+  String get archiveFormat;
+
+  /// No description provided for @compressionLevel.
+  ///
+  /// In en, this message translates to:
+  /// **'Compression level'**
+  String get compressionLevel;
+
+  /// No description provided for @levelFast.
+  ///
+  /// In en, this message translates to:
+  /// **'Fast'**
+  String get levelFast;
+
+  /// No description provided for @levelBalanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced'**
+  String get levelBalanced;
+
+  /// No description provided for @levelMaximum.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum'**
+  String get levelMaximum;
+
+  /// No description provided for @archiveName.
+  ///
+  /// In en, this message translates to:
+  /// **'Archive name'**
+  String get archiveName;
+
+  /// No description provided for @protectWithPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Protect ZIP with password'**
+  String get protectWithPassword;
+
+  /// No description provided for @archivePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'ZIP password'**
+  String get archivePassword;
+
+  /// No description provided for @compressNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Compress now'**
+  String get compressNow;
+
+  /// No description provided for @compressingFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Compressing files offline…'**
+  String get compressingFiles;
+
+  /// No description provided for @compressingPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Compressing PDF offline…'**
+  String get compressingPdf;
+
+  /// No description provided for @statusCompressingPdfPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Compressing PDF… Page {page}/{total}'**
+  String statusCompressingPdfPage(int page, int total);
+
+  /// No description provided for @pdfCompressionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages are rasterized offline at reduced resolution to shrink scanned or image-heavy PDFs.'**
+  String get pdfCompressionNote;
+
+  /// No description provided for @selectPdfToCompress.
+  ///
+  /// In en, this message translates to:
+  /// **'Select PDF to compress'**
+  String get selectPdfToCompress;
+
+  /// No description provided for @selectImageToCompress.
+  ///
+  /// In en, this message translates to:
+  /// **'Select JPG or PNG image'**
+  String get selectImageToCompress;
+
+  /// No description provided for @sizeSavedSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{before} → {after} ({percent}% smaller)'**
+  String sizeSavedSummary(String before, String after, int percent);
+
+  /// No description provided for @sizeSummaryNoShrink.
+  ///
+  /// In en, this message translates to:
+  /// **'{before} → {after}'**
+  String sizeSummaryNoShrink(String before, String after);
+
+  /// No description provided for @selectArchive.
+  ///
+  /// In en, this message translates to:
+  /// **'Select archive'**
+  String get selectArchive;
+
+  /// No description provided for @selectArchiveSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Extract ZIP, TAR, TAR.GZ, TGZ, GZ, or BZ2 offline'**
+  String get selectArchiveSubtitle;
+
+  /// No description provided for @extractingArchive.
+  ///
+  /// In en, this message translates to:
+  /// **'Extracting archive offline…'**
+  String get extractingArchive;
+
+  /// No description provided for @saveAllToFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Save all to folder'**
+  String get saveAllToFolder;
+
+  /// No description provided for @savedFilesToFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved {count} files to the selected folder.'**
+  String savedFilesToFolder(int count);
+
+  /// No description provided for @extractedSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} files · {size} extracted'**
+  String extractedSummary(int count, String size);
+
+  /// No description provided for @archiveEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'This archive does not contain any files.'**
+  String get archiveEmpty;
+
+  /// No description provided for @extractArchiveAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Extract files'**
+  String get extractArchiveAction;
+
+  /// No description provided for @enterZipPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter ZIP password'**
+  String get enterZipPassword;
+
+  /// No description provided for @incorrectZipPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Incorrect password. Please try again.'**
+  String get incorrectZipPassword;
+
+  /// No description provided for @unlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock'**
+  String get unlock;
+
+  /// No description provided for @gzipSingleFileHint.
+  ///
+  /// In en, this message translates to:
+  /// **'GZIP compresses 1 file at a time. Select 1 file or choose ZIP / TAR.GZ.'**
+  String get gzipSingleFileHint;
+
+  /// No description provided for @compressFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Compression failed. Check the selected files and try again.'**
+  String get compressFailed;
+
+  /// No description provided for @extractFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not extract this archive. The file may be corrupted or unsupported.'**
+  String get extractFailed;
+
+  /// No description provided for @saveFolderFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save files to the selected folder.'**
+  String get saveFolderFailed;
+
+  /// No description provided for @sizeDirectionReduce.
+  ///
+  /// In en, this message translates to:
+  /// **'Reduce size'**
+  String get sizeDirectionReduce;
+
+  /// No description provided for @sizeDirectionIncrease.
+  ///
+  /// In en, this message translates to:
+  /// **'Increase size'**
+  String get sizeDirectionIncrease;
+
+  /// No description provided for @reduceByPreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Preset'**
+  String get reduceByPreset;
+
+  /// No description provided for @reduceByTargetSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Target size'**
+  String get reduceByTargetSize;
+
+  /// No description provided for @targetSizeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Target size'**
+  String get targetSizeLabel;
+
+  /// No description provided for @targetUnitKb.
+  ///
+  /// In en, this message translates to:
+  /// **'KB'**
+  String get targetUnitKb;
+
+  /// No description provided for @targetUnitMb.
+  ///
+  /// In en, this message translates to:
+  /// **'MB'**
+  String get targetUnitMb;
+
+  /// No description provided for @enterValidTargetSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid positive target size.'**
+  String get enterValidTargetSize;
+
+  /// No description provided for @increaseScaleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution scale'**
+  String get increaseScaleLabel;
+
+  /// No description provided for @optionalMinSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum target size (optional)'**
+  String get optionalMinSize;
+
+  /// No description provided for @increasingSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Increasing file size offline…'**
+  String get increasingSize;
+
+  /// No description provided for @reduceSizeNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Reduce size'**
+  String get reduceSizeNow;
+
+  /// No description provided for @increaseSizeNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Increase size'**
+  String get increaseSizeNow;
+
+  /// No description provided for @sizeIncreasedSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{before} → {after} ({percent}% larger)'**
+  String sizeIncreasedSummary(String before, String after, int percent);
+
+  /// No description provided for @imageUpscaleNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Upscales resolution and saves at maximum quality to increase file size without corrupting the image.'**
+  String get imageUpscaleNote;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

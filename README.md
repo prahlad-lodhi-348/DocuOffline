@@ -35,6 +35,10 @@ available. Other formats, including legacy Office files, can be opened or
 shared with a compatible installed app. Office previews show extracted content,
 not the original document layout or formatting.
 
+Image previews include a crop tool on Android. JPG and PNG images can also be
+compressed with Small, Balanced, and High quality presets. PNG compression is
+lossless. Edited images are saved as new copies; originals are not overwritten.
+
 ## Saved files
 
 The app keeps an app-private copy for opening and sharing, and records the

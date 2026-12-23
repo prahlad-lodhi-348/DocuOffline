@@ -16,6 +16,7 @@ class HistoryItem {
     required this.pageCount,
     required this.paragraphCount,
     this.isMissing = false,
+    this.customLabel,
   });
 
   final String? uri;
@@ -32,11 +33,13 @@ class HistoryItem {
   final int pageCount;
   final int paragraphCount;
   final bool isMissing;
+  final String? customLabel;
 
   HistoryItem copyWith({
     String? displayName,
     String? cachePath,
     bool? isMissing,
+    String? customLabel,
   }) => HistoryItem(
     uri: uri,
     displayName: displayName ?? this.displayName,
@@ -52,6 +55,7 @@ class HistoryItem {
     pageCount: pageCount,
     paragraphCount: paragraphCount,
     isMissing: isMissing ?? this.isMissing,
+    customLabel: customLabel ?? this.customLabel,
   );
 
   Map<String, Object?> toJson() => {
@@ -68,6 +72,7 @@ class HistoryItem {
     'toFormat': toFormat.name,
     'pageCount': pageCount,
     'paragraphCount': paragraphCount,
+    if (customLabel != null) 'customLabel': customLabel,
   };
 
   factory HistoryItem.fromJson(Map<String, Object?> json) => HistoryItem(
@@ -84,5 +89,6 @@ class HistoryItem {
     toFormat: ConversionFormat.values.byName(json['toFormat']! as String),
     pageCount: json['pageCount']! as int,
     paragraphCount: json['paragraphCount']! as int,
+    customLabel: json['customLabel'] as String?,
   );
 }

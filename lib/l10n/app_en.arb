@@ -160,6 +160,18 @@
   "statusBuildingDocx": "Building Word document…",
   "statusBuildingPdf": "Building PDF…",
   "preview": "Preview",
+  "cropImage": "Crop image",
+  "compressImage": "Compress image",
+  "compressionPresets": "Choose compression level",
+  "smallFile": "Small file",
+  "smallFileDescription": "More compression and a smaller file",
+  "balancedCompression": "Balanced",
+  "balancedCompressionDescription": "A balance between size and quality",
+  "highQualityCompression": "High quality",
+  "highQualityCompressionDescription": "Keep more image detail",
+  "compressingImage": "Compressing image offline…",
+  "pngCompressionNote": "PNG remains lossless; compression may not reduce every image's size.",
+  "imageEditFailed": "This image could not be edited.",
   "previewError": "This file could not be previewed.",
   "previewNoText": "No readable text is available in this document.",
   "previewUnsupported": "This file type cannot be previewed here. Try opening it in another app or share it.",
@@ -192,5 +204,133 @@
         "type": "String"
       }
     }
-  }
+  },
+  "compressTab": "Compress",
+  "compressMode": "Compress",
+  "decompressMode": "Decompress",
+  "compressTitle": "Compress & extract offline",
+  "compressSubtitle": "Shrink files into archives, reduce PDF or image size, or extract existing archives.",
+  "compressTargetArchive": "Archive",
+  "compressTargetPdf": "PDF",
+  "compressTargetImage": "Image",
+  "addFiles": "Add files",
+  "addFilesSubtitle": "Select one or multiple files to pack offline",
+  "selectedFilesCount": "{count, plural, one{# file selected} other{# files selected}}",
+  "@selectedFilesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "archiveFormat": "Archive format",
+  "compressionLevel": "Compression level",
+  "levelFast": "Fast",
+  "levelBalanced": "Balanced",
+  "levelMaximum": "Maximum",
+  "archiveName": "Archive name",
+  "protectWithPassword": "Protect ZIP with password",
+  "archivePassword": "ZIP password",
+  "compressNow": "Compress now",
+  "compressingFiles": "Compressing files offline…",
+  "compressingPdf": "Compressing PDF offline…",
+  "statusCompressingPdfPage": "Compressing PDF… Page {page}/{total}",
+  "@statusCompressingPdfPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "pdfCompressionNote": "Pages are rasterized offline at reduced resolution to shrink scanned or image-heavy PDFs.",
+  "selectPdfToCompress": "Select PDF to compress",
+  "selectImageToCompress": "Select JPG or PNG image",
+  "sizeSavedSummary": "{before} → {after} ({percent}% smaller)",
+  "@sizeSavedSummary": {
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "sizeSummaryNoShrink": "{before} → {after}",
+  "@sizeSummaryNoShrink": {
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      }
+    }
+  },
+  "selectArchive": "Select archive",
+  "selectArchiveSubtitle": "Extract ZIP, TAR, TAR.GZ, TGZ, GZ, or BZ2 offline",
+  "extractingArchive": "Extracting archive offline…",
+  "saveAllToFolder": "Save all to folder",
+  "savedFilesToFolder": "Saved {count} files to the selected folder.",
+  "@savedFilesToFolder": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "extractedSummary": "{count} files · {size} extracted",
+  "@extractedSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "archiveEmpty": "This archive does not contain any files.",
+  "extractArchiveAction": "Extract files",
+  "enterZipPassword": "Enter ZIP password",
+  "incorrectZipPassword": "Incorrect password. Please try again.",
+  "unlock": "Unlock",
+  "gzipSingleFileHint": "GZIP compresses 1 file at a time. Select 1 file or choose ZIP / TAR.GZ.",
+  "compressFailed": "Compression failed. Check the selected files and try again.",
+  "extractFailed": "Could not extract this archive. The file may be corrupted or unsupported.",
+  "saveFolderFailed": "Could not save files to the selected folder.",
+  "sizeDirectionReduce": "Reduce size",
+  "sizeDirectionIncrease": "Increase size",
+  "reduceByPreset": "Preset",
+  "reduceByTargetSize": "Target size",
+  "targetSizeLabel": "Target size",
+  "targetUnitKb": "KB",
+  "targetUnitMb": "MB",
+  "enterValidTargetSize": "Enter a valid positive target size.",
+  "increaseScaleLabel": "Resolution scale",
+  "optionalMinSize": "Minimum target size (optional)",
+  "increasingSize": "Increasing file size offline…",
+  "reduceSizeNow": "Reduce size",
+  "increaseSizeNow": "Increase size",
+  "sizeIncreasedSummary": "{before} → {after} ({percent}% larger)",
+  "@sizeIncreasedSummary": {
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "imageUpscaleNote": "Upscales resolution and saves at maximum quality to increase file size without corrupting the image."
 }

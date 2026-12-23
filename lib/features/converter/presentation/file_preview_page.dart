@@ -13,6 +13,9 @@ class FilePreviewPage extends StatefulWidget {
     required this.mimeType,
     this.onShare,
     this.onOpenExternally,
+    this.onCrop,
+    this.onCompress,
+    this.onExtractArchive,
     super.key,
   });
 
@@ -21,6 +24,9 @@ class FilePreviewPage extends StatefulWidget {
   final String mimeType;
   final VoidCallback? onShare;
   final VoidCallback? onOpenExternally;
+  final VoidCallback? onCrop;
+  final VoidCallback? onCompress;
+  final VoidCallback? onExtractArchive;
 
   @override
   State<FilePreviewPage> createState() => _FilePreviewPageState();
@@ -50,6 +56,18 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (widget.onCrop case final onCrop?)
+            IconButton(
+              tooltip: strings.cropImage,
+              onPressed: onCrop,
+              icon: const Icon(Icons.crop_rounded),
+            ),
+          if (widget.onCompress case final onCompress?)
+            IconButton(
+              tooltip: strings.compressImage,
+              onPressed: onCompress,
+              icon: const Icon(Icons.compress_rounded),
+            ),
           if (widget.onOpenExternally case final onOpenExternally?)
             IconButton(
               tooltip: strings.openExternally,
@@ -97,6 +115,7 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
                 : _buildTextPreview(content.text!),
           FilePreviewKind.presentation ||
           FilePreviewKind.spreadsheet => _buildSections(content, strings),
+          FilePreviewKind.archive => _buildArchivePreview(content, strings),
           FilePreviewKind.unsupported => _PreviewMessage(
             message: strings.previewUnsupported,
           ),
@@ -175,6 +194,53 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildArchivePreview(
+    FilePreviewContent content,
+    AppLocalizations strings,
+  ) {
+    final entries = content.archiveEntries;
+    if (entries.isEmpty) {
+      return _PreviewMessage(message: strings.archiveEmpty);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.onExtractArchive case final onExtract?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: FilledButton.icon(
+              onPressed: () {
+                Navigator.of(context).pop();
+                onExtract();
+              },
+              icon: const Icon(Icons.unarchive_rounded),
+              label: Text(strings.extractArchiveAction),
+            ),
+          ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: entries.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final entry = entries[index];
+              final kb = (entry.sizeBytes / 1024).toStringAsFixed(1);
+              return ListTile(
+                leading: const Icon(Icons.insert_drive_file_outlined),
+                title: Text(
+                  entry.relativePath,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text('$kb KB'),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

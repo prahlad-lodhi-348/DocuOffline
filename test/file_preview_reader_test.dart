@@ -91,6 +91,25 @@ void main() {
     expect(preview.pdfBytes, Uint8List.fromList(pdfBytes));
   });
 
+  test('lists entries inside ZIP archives for preview', () async {
+    final file = File('${directory.path}/bundle.zip');
+    await file.writeAsBytes(
+      _archiveBytes({'notes.txt': 'hello', 'docs/readme.md': 'world'}),
+    );
+
+    final preview = await reader.read(
+      path: file.path,
+      displayName: 'bundle.zip',
+      mimeType: FilePreviewReader.mimeTypeForName(file.path),
+    );
+
+    expect(preview.kind, FilePreviewKind.archive);
+    expect(preview.archiveEntries.map((e) => e.relativePath), [
+      'notes.txt',
+      'docs/readme.md',
+    ]);
+  });
+
   test('reports unsupported formats for external-app fallback', () async {
     final file = File('${directory.path}/sample.doc');
     await file.writeAsString('legacy document');

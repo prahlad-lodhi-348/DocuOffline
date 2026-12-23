@@ -273,6 +273,42 @@ class AppLocalizationsHi extends AppLocalizations {
   String get preview => 'प्रीव्यू';
 
   @override
+  String get cropImage => 'इमेज क्रॉप करें';
+
+  @override
+  String get compressImage => 'इमेज कंप्रेस करें';
+
+  @override
+  String get compressionPresets => 'कंप्रेशन स्तर चुनें';
+
+  @override
+  String get smallFile => 'छोटी फ़ाइल';
+
+  @override
+  String get smallFileDescription => 'ज़्यादा कंप्रेशन, छोटी फ़ाइल';
+
+  @override
+  String get balancedCompression => 'संतुलित';
+
+  @override
+  String get balancedCompressionDescription => 'फ़ाइल आकार और गुणवत्ता का संतुलन';
+
+  @override
+  String get highQualityCompression => 'बेहतर गुणवत्ता';
+
+  @override
+  String get highQualityCompressionDescription => 'इमेज की ज़्यादा बारीकियाँ रखें';
+
+  @override
+  String get compressingImage => 'इमेज ऑफ़लाइन कंप्रेस हो रही है…';
+
+  @override
+  String get pngCompressionNote => 'PNG की गुणवत्ता कम नहीं होगी; हर इमेज का आकार कम हो, यह ज़रूरी नहीं।';
+
+  @override
+  String get imageEditFailed => 'इस इमेज को एडिट नहीं किया जा सका।';
+
+  @override
   String get previewError => 'इस फ़ाइल का प्रीव्यू नहीं दिखाया जा सका।';
 
   @override
@@ -304,4 +340,192 @@ class AppLocalizationsHi extends AppLocalizations {
   String pageSize(String size, String pages) {
     return '$size · $pages';
   }
+
+  @override
+  String get compressTab => 'कंप्रेस';
+
+  @override
+  String get compressMode => 'कंप्रेस';
+
+  @override
+  String get decompressMode => 'डीकंप्रेस';
+
+  @override
+  String get compressTitle => 'ऑफ़लाइन कंप्रेस और एक्सट्रैक्ट';
+
+  @override
+  String get compressSubtitle => 'फ़ाइलों को आर्काइव में छोटा करें, PDF या इमेज का आकार घटाएँ, या आर्काइव खोलें।';
+
+  @override
+  String get compressTargetArchive => 'आर्काइव';
+
+  @override
+  String get compressTargetPdf => 'PDF';
+
+  @override
+  String get compressTargetImage => 'इमेज';
+
+  @override
+  String get addFiles => 'फ़ाइलें जोड़ें';
+
+  @override
+  String get addFilesSubtitle => 'ऑफ़लाइन पैक करने के लिए एक या अधिक फ़ाइलें चुनें';
+
+  @override
+  String selectedFilesCount(int count) {
+    return '$count फ़ाइलें चुनी गईं';
+  }
+
+  @override
+  String get archiveFormat => 'आर्काइव फ़ॉर्मैट';
+
+  @override
+  String get compressionLevel => 'कंप्रेशन स्तर';
+
+  @override
+  String get levelFast => 'तेज़';
+
+  @override
+  String get levelBalanced => 'संतुलित';
+
+  @override
+  String get levelMaximum => 'अधिकतम';
+
+  @override
+  String get archiveName => 'आर्काइव का नाम';
+
+  @override
+  String get protectWithPassword => 'ZIP को पासवर्ड से सुरक्षित करें';
+
+  @override
+  String get archivePassword => 'ZIP पासवर्ड';
+
+  @override
+  String get compressNow => 'कंप्रेस करें';
+
+  @override
+  String get compressingFiles => 'फ़ाइलें ऑफ़लाइन कंप्रेस हो रही हैं…';
+
+  @override
+  String get compressingPdf => 'PDF ऑफ़लाइन कंप्रेस हो रही है…';
+
+  @override
+  String statusCompressingPdfPage(int page, int total) {
+    return 'PDF कंप्रेस हो रही है… पेज $page/$total';
+  }
+
+  @override
+  String get pdfCompressionNote => 'स्कैन या भारी PDF का आकार घटाने के लिए पेज कम रिज़ॉल्यूशन पर ऑफ़लाइन रेंडर किए जाते हैं।';
+
+  @override
+  String get selectPdfToCompress => 'कंप्रेस करने के लिए PDF चुनें';
+
+  @override
+  String get selectImageToCompress => 'JPG या PNG इमेज चुनें';
+
+  @override
+  String sizeSavedSummary(String before, String after, int percent) {
+    return '$before → $after ($percent% छोटा)';
+  }
+
+  @override
+  String sizeSummaryNoShrink(String before, String after) {
+    return '$before → $after';
+  }
+
+  @override
+  String get selectArchive => 'आर्काइव चुनें';
+
+  @override
+  String get selectArchiveSubtitle => 'ZIP, TAR, TAR.GZ, TGZ, GZ या BZ2 ऑफ़लाइन एक्सट्रैक्ट करें';
+
+  @override
+  String get extractingArchive => 'आर्काइव ऑफ़लाइन एक्सट्रैक्ट हो रहा है…';
+
+  @override
+  String get saveAllToFolder => 'सभी फ़ोल्डर में सेव करें';
+
+  @override
+  String savedFilesToFolder(int count) {
+    return 'चुने हुए फ़ोल्डर में $count फ़ाइलें सेव हुईं।';
+  }
+
+  @override
+  String extractedSummary(int count, String size) {
+    return '$count फ़ाइलें · $size एक्सट्रैक्ट हुईं';
+  }
+
+  @override
+  String get archiveEmpty => 'इस आर्काइव में कोई फ़ाइल नहीं है।';
+
+  @override
+  String get extractArchiveAction => 'फ़ाइलें एक्सट्रैक्ट करें';
+
+  @override
+  String get enterZipPassword => 'ZIP पासवर्ड दर्ज करें';
+
+  @override
+  String get incorrectZipPassword => 'गलत पासवर्ड। कृपया फिर से प्रयास करें।';
+
+  @override
+  String get unlock => 'खोलें';
+
+  @override
+  String get gzipSingleFileHint => 'GZIP एक समय में 1 फ़ाइल कंप्रेस करता है। 1 फ़ाइल चुनें या ZIP / TAR.GZ चुनें।';
+
+  @override
+  String get compressFailed => 'कंप्रेशन विफल रहा। चुनी हुई फ़ाइलें जाँचकर फिर कोशिश करें।';
+
+  @override
+  String get extractFailed => 'यह आर्काइव एक्सट्रैक्ट नहीं हो सका। फ़ाइल खराब या असमर्थित हो सकती है।';
+
+  @override
+  String get saveFolderFailed => 'चुने हुए फ़ोल्डर में फ़ाइलें सेव नहीं हो सकीं।';
+
+  @override
+  String get sizeDirectionReduce => 'आकार घटाएँ';
+
+  @override
+  String get sizeDirectionIncrease => 'आकार बढ़ाएँ';
+
+  @override
+  String get reduceByPreset => 'प्रीसेट';
+
+  @override
+  String get reduceByTargetSize => 'लक्ष्य आकार';
+
+  @override
+  String get targetSizeLabel => 'लक्ष्य आकार';
+
+  @override
+  String get targetUnitKb => 'KB';
+
+  @override
+  String get targetUnitMb => 'MB';
+
+  @override
+  String get enterValidTargetSize => 'कृपया एक सही सकारात्मक लक्ष्य आकार दर्ज करें।';
+
+  @override
+  String get increaseScaleLabel => 'रिज़ॉल्यूशन स्केल';
+
+  @override
+  String get optionalMinSize => 'न्यूनतम लक्ष्य आकार (वैकल्पिक)';
+
+  @override
+  String get increasingSize => 'फ़ाइल का आकार ऑफ़लाइन बढ़ाया जा रहा है…';
+
+  @override
+  String get reduceSizeNow => 'आकार घटाएँ';
+
+  @override
+  String get increaseSizeNow => 'आकार बढ़ाएँ';
+
+  @override
+  String sizeIncreasedSummary(String before, String after, int percent) {
+    return '$before → $after ($percent% बड़ा)';
+  }
+
+  @override
+  String get imageUpscaleNote => 'इमेज को खराब किए बिना आकार बढ़ाने के लिए रिज़ॉल्यूशन और क्वालिटी अधिकतम की जाती है।';
 }

@@ -13,6 +13,7 @@ enum FilePreviewKind {
   text,
   presentation,
   spreadsheet,
+  archive,
   unsupported,
   tooLarge,
 }
@@ -24,17 +25,29 @@ class FilePreviewSection {
   final String text;
 }
 
+class FilePreviewArchiveEntry {
+  const FilePreviewArchiveEntry({
+    required this.relativePath,
+    required this.sizeBytes,
+  });
+
+  final String relativePath;
+  final int sizeBytes;
+}
+
 class FilePreviewContent {
   const FilePreviewContent({
     required this.kind,
     this.text,
     this.sections = const [],
+    this.archiveEntries = const [],
     this.pdfBytes,
   });
 
   final FilePreviewKind kind;
   final String? text;
   final List<FilePreviewSection> sections;
+  final List<FilePreviewArchiveEntry> archiveEntries;
   final Uint8List? pdfBytes;
 }
 
@@ -97,6 +110,13 @@ class FilePreviewReader {
         return _readIWorkPreview(path);
     }
 
+    if (_isArchiveName(displayName) ||
+        mimeType == 'application/zip' ||
+        mimeType == 'application/gzip' ||
+        mimeType == 'application/x-tar') {
+      return _readArchivePreview(path, displayName);
+    }
+
     if (_textExtensions.contains(extension) ||
         mimeType.startsWith('text/') ||
         mimeType == 'application/json' ||
@@ -140,6 +160,10 @@ class FilePreviewReader {
       'json' => 'application/json',
       'xml' => 'application/xml',
       'html' || 'htm' => 'text/html',
+      'zip' => 'application/zip',
+      'gz' || 'tgz' => 'application/gzip',
+      'tar' => 'application/x-tar',
+      'bz2' || 'tbz2' => 'application/x-bzip2',
       _ => 'application/octet-stream',
     };
   }
@@ -278,6 +302,113 @@ class FilePreviewReader {
     return FilePreviewContent(
       kind: FilePreviewKind.pdf,
       pdfBytes: Uint8List.fromList(preview.content as List<int>),
+    );
+  }
+
+  static bool _isArchiveName(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('.zip') ||
+        lower.endsWith('.tar') ||
+        lower.endsWith('.tar.gz') ||
+        lower.endsWith('.tgz') ||
+        lower.endsWith('.gz') ||
+        lower.endsWith('.tar.bz2') ||
+        lower.endsWith('.tbz2') ||
+        lower.endsWith('.bz2');
+  }
+
+  Future<FilePreviewContent> _readArchivePreview(
+    String path,
+    String displayName,
+  ) async {
+    final file = File(path);
+    if (await file.length() > _maximumArchiveBytes) {
+      return const FilePreviewContent(kind: FilePreviewKind.tooLarge);
+    }
+    final bytes = await file.readAsBytes();
+    final lower = displayName.toLowerCase();
+    if (lower.endsWith('.zip')) {
+      final archive = ZipDecoder().decodeBytes(bytes);
+      return FilePreviewContent(
+        kind: FilePreviewKind.archive,
+        archiveEntries:
+            archive.files
+                .where((entry) => entry.isFile)
+                .map(
+                  (entry) => FilePreviewArchiveEntry(
+                    relativePath: entry.name,
+                    sizeBytes: entry.size,
+                  ),
+                )
+                .toList(),
+      );
+    }
+    if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
+      final archive = TarDecoder().decodeBytes(GZipDecoder().decodeBytes(bytes));
+      return FilePreviewContent(
+        kind: FilePreviewKind.archive,
+        archiveEntries:
+            archive.files
+                .where((entry) => entry.isFile)
+                .map(
+                  (entry) => FilePreviewArchiveEntry(
+                    relativePath: entry.name,
+                    sizeBytes: entry.size,
+                  ),
+                )
+                .toList(),
+      );
+    }
+    if (lower.endsWith('.tar.bz2') || lower.endsWith('.tbz2')) {
+      final archive = TarDecoder().decodeBytes(
+        BZip2Decoder().decodeBytes(bytes),
+      );
+      return FilePreviewContent(
+        kind: FilePreviewKind.archive,
+        archiveEntries:
+            archive.files
+                .where((entry) => entry.isFile)
+                .map(
+                  (entry) => FilePreviewArchiveEntry(
+                    relativePath: entry.name,
+                    sizeBytes: entry.size,
+                  ),
+                )
+                .toList(),
+      );
+    }
+    if (lower.endsWith('.tar')) {
+      final archive = TarDecoder().decodeBytes(bytes);
+      return FilePreviewContent(
+        kind: FilePreviewKind.archive,
+        archiveEntries:
+            archive.files
+                .where((entry) => entry.isFile)
+                .map(
+                  (entry) => FilePreviewArchiveEntry(
+                    relativePath: entry.name,
+                    sizeBytes: entry.size,
+                  ),
+                )
+                .toList(),
+      );
+    }
+    final decompressed =
+        lower.endsWith('.gz')
+            ? GZipDecoder().decodeBytes(bytes)
+            : BZip2Decoder().decodeBytes(bytes);
+    final innerName = displayName.replaceAll(
+      RegExp(r'\.(gz|bz2)$', caseSensitive: false),
+      '',
+    );
+    return FilePreviewContent(
+      kind: FilePreviewKind.archive,
+      archiveEntries: [
+        FilePreviewArchiveEntry(
+          relativePath: innerName.isEmpty ? displayName : innerName,
+          sizeBytes: decompressed.length,
+        ),
+      ],
     );
   }
 

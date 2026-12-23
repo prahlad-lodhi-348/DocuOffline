@@ -3,11 +3,15 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../../compression/data/archive_service.dart';
+import '../../compression/presentation/compress_tab.dart';
 import '../converter_service.dart';
 import '../data/file_opener.dart';
 import '../data/file_preview_reader.dart';
+import '../data/image_compression_service.dart';
 import '../data/history_item.dart';
 import '../data/history_repository.dart';
 import '../docx_saver.dart';
@@ -28,6 +32,7 @@ class _HomePageState extends State<HomePage> {
   final _converter = ConverterService();
   final _historyRepository = HistoryRepository();
   final _searchController = TextEditingController();
+  final _extractRequest = ValueNotifier<({String path, String name})?>(null);
   final _inputFormats = const [
     ConversionFormat.pdf,
     ConversionFormat.image,
@@ -67,6 +72,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _extractRequest.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -279,6 +285,16 @@ class _HomePageState extends State<HomePage> {
                 mimeType: item.mimeType,
                 onShare: () => _shareFile(item),
                 onOpenExternally: () => _openExternally(item),
+                onCrop: _cropAction(path, item.displayName, item.mimeType),
+                onCompress: _compressAction(
+                  path,
+                  item.displayName,
+                  item.mimeType,
+                ),
+                onExtractArchive:
+                    ArchiveService.isSupportedArchiveName(item.displayName)
+                        ? () => _requestArchiveExtraction(path, item.displayName)
+                        : null,
               ),
         ),
       );
@@ -299,6 +315,8 @@ class _HomePageState extends State<HomePage> {
               path: path,
               displayName: name,
               mimeType: _from.mimeType,
+              onCrop: _cropAction(path, name, _from.mimeType),
+              onCompress: _compressAction(path, name, _from.mimeType),
             ),
       ),
     );
@@ -326,6 +344,12 @@ class _HomePageState extends State<HomePage> {
                 onShare: () => _shareAnyFile(path, file.name, mimeType),
                 onOpenExternally:
                     () => _openAnyFileExternally(path, file.name, mimeType),
+                onCrop: _cropAction(path, file.name, mimeType),
+                onCompress: _compressAction(path, file.name, mimeType),
+                onExtractArchive:
+                    ArchiveService.isSupportedArchiveName(file.name)
+                        ? () => _requestArchiveExtraction(path, file.name)
+                        : null,
               ),
         ),
       );
@@ -333,6 +357,288 @@ class _HomePageState extends State<HomePage> {
       debugPrint('Could not open selected file: $error\n$stackTrace');
       if (mounted) _showError(_strings.inputReadError);
     }
+  }
+
+  void _requestArchiveExtraction(String path, String name) {
+    setState(() => _tabIndex = 1);
+    _extractRequest.value = (path: path, name: name);
+  }
+
+  Future<void> _recordHistoryItem(HistoryItem item) async {
+    final updatedHistory = [item, ..._history];
+    await _historyRepository.save(updatedHistory);
+    if (mounted) {
+      setState(() => _history = updatedHistory);
+    }
+  }
+
+  Future<void> _previewCompressedFile({
+    required String path,
+    required String displayName,
+    required String mimeType,
+    VoidCallback? onShare,
+    VoidCallback? onOpenExternally,
+  }) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder:
+            (_) => FilePreviewPage(
+              path: path,
+              displayName: displayName,
+              mimeType: mimeType,
+              onShare: onShare,
+              onOpenExternally: onOpenExternally,
+              onCrop: _cropAction(path, displayName, mimeType),
+              onCompress: _compressAction(path, displayName, mimeType),
+              onExtractArchive:
+                  ArchiveService.isSupportedArchiveName(displayName)
+                      ? () => _requestArchiveExtraction(path, displayName)
+                      : null,
+            ),
+      ),
+    );
+  }
+
+  Future<void> _openAnyFileExternallyWithUri(
+    String path,
+    String name,
+    String mimeType, {
+    String? uri,
+  }) async {
+    try {
+      final result = await FileOpener.openPath(path, mimeType, uri: uri);
+      if (!mounted || result == FileOpenResult.opened) return;
+      if (result == FileOpenResult.missing) {
+        _showError(_strings.fileMissingAction);
+        return;
+      }
+      await _openAnyFileExternally(path, name, mimeType);
+    } catch (error, stackTrace) {
+      debugPrint('Could not open file externally: $error\n$stackTrace');
+      if (mounted) await _openAnyFileExternally(path, name, mimeType);
+    }
+  }
+
+  VoidCallback? _cropAction(String path, String name, String mimeType) {
+    if (!mimeType.startsWith('image/') ||
+        (!Platform.isAndroid && !Platform.isIOS)) {
+      return null;
+    }
+    return () => _cropImage(path, name);
+  }
+
+  VoidCallback? _compressAction(String path, String name, String mimeType) {
+    final extension = name.split('.').last.toLowerCase();
+    if (!mimeType.startsWith('image/') ||
+        !{'jpg', 'jpeg', 'png'}.contains(extension)) {
+      return null;
+    }
+    return () => _chooseCompression(path, name, mimeType);
+  }
+
+  Future<void> _cropImage(String path, String name) async {
+    try {
+      final outputPng = name.toLowerCase().endsWith('.png');
+      final theme = Theme.of(context);
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: path,
+        compressFormat:
+            outputPng ? ImageCompressFormat.png : ImageCompressFormat.jpg,
+        compressQuality: 95,
+        uiSettings: [
+          if (Platform.isAndroid)
+            AndroidUiSettings(
+              toolbarTitle: _strings.cropImage,
+              toolbarColor: theme.colorScheme.surface,
+              toolbarWidgetColor: theme.colorScheme.onSurface,
+              activeControlsWidgetColor: theme.colorScheme.primary,
+              initAspectRatio: CropAspectRatioPreset.original,
+              aspectRatioPresets: [
+                CropAspectRatioPreset.original,
+                CropAspectRatioPreset.square,
+                CropAspectRatioPreset.ratio4x3,
+                CropAspectRatioPreset.ratio16x9,
+              ],
+            ),
+          if (Platform.isIOS)
+            IOSUiSettings(
+              title: _strings.cropImage,
+              aspectRatioPresets: [
+                CropAspectRatioPreset.original,
+                CropAspectRatioPreset.square,
+                CropAspectRatioPreset.ratio4x3,
+                CropAspectRatioPreset.ratio16x9,
+              ],
+            ),
+        ],
+      );
+      if (cropped == null || !mounted) return;
+      final extension = outputPng ? 'png' : 'jpg';
+      final bytes = await File(cropped.path).readAsBytes();
+      await _saveEditedImage(
+        bytes: bytes,
+        fileName: _editedImageName(name, 'cropped', extension),
+        mimeType: outputPng ? 'image/png' : 'image/jpeg',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Could not crop image: $error\n$stackTrace');
+      _showImageEditError();
+    }
+  }
+
+  Future<void> _chooseCompression(
+    String path,
+    String name,
+    String mimeType,
+  ) async {
+    final strings = _strings;
+    final preset = await showModalBottomSheet<ImageCompressionPreset>(
+      context: context,
+      showDragHandle: true,
+      builder:
+          (context) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                  child: Text(
+                    strings.compressionPresets,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.compress_rounded),
+                  title: Text(strings.smallFile),
+                  subtitle: Text(strings.smallFileDescription),
+                  onTap:
+                      () => Navigator.pop(
+                        context,
+                        ImageCompressionPreset.smallFile,
+                      ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.balance_rounded),
+                  title: Text(strings.balancedCompression),
+                  subtitle: Text(strings.balancedCompressionDescription),
+                  onTap:
+                      () => Navigator.pop(
+                        context,
+                        ImageCompressionPreset.balanced,
+                      ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.high_quality_rounded),
+                  title: Text(strings.highQualityCompression),
+                  subtitle: Text(strings.highQualityCompressionDescription),
+                  onTap:
+                      () => Navigator.pop(
+                        context,
+                        ImageCompressionPreset.highQuality,
+                      ),
+                ),
+                if (name.toLowerCase().endsWith('.png'))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                    child: Text(
+                      strings.pngCompressionNote,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+    );
+    if (preset == null || !mounted) return;
+
+    var progressDialogOpen = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder:
+          (context) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+              content: Row(
+                children: [
+                  const CircularProgressIndicator(),
+                  const SizedBox(width: 20),
+                  Expanded(child: Text(strings.compressingImage)),
+                ],
+              ),
+            ),
+          ),
+    );
+    try {
+      final bytes = await ImageCompressionService().compressFile(path, preset);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      progressDialogOpen = false;
+      await _saveEditedImage(
+        bytes: bytes,
+        fileName: _editedImageName(name, 'compressed', _imageExtension(name)),
+        mimeType: mimeType,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Could not compress image: $error\n$stackTrace');
+      if (mounted) {
+        if (progressDialogOpen) Navigator.of(context).pop();
+        _showImageEditError();
+      }
+    }
+  }
+
+  Future<void> _saveEditedImage({
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+  }) async {
+    final saved = await saveArtifact(
+      artifact: ConvertedArtifact(
+        bytes: bytes,
+        fileName: fileName,
+        mimeType: mimeType,
+      ),
+      promptForDestination: true,
+    );
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder:
+            (_) => FilePreviewPage(
+              path: saved.cachePath,
+              displayName: fileName,
+              mimeType: mimeType,
+              onShare: () => _shareAnyFile(saved.cachePath, fileName, mimeType),
+              onOpenExternally:
+                  () => _openAnyFileExternally(
+                    saved.cachePath,
+                    fileName,
+                    mimeType,
+                  ),
+              onCrop: _cropAction(saved.cachePath, fileName, mimeType),
+              onCompress: _compressAction(saved.cachePath, fileName, mimeType),
+            ),
+      ),
+    );
+  }
+
+  String _editedImageName(String name, String suffix, String extension) {
+    final lastDot = name.lastIndexOf('.');
+    final baseName = lastDot > 0 ? name.substring(0, lastDot) : name;
+    return '${baseName}_$suffix.$extension';
+  }
+
+  String _imageExtension(String name) {
+    final extension = name.split('.').last.toLowerCase();
+    return extension == 'jpeg' ? 'jpg' : extension;
+  }
+
+  void _showImageEditError() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(_strings.imageEditFailed)));
   }
 
   Future<void> _shareAnyFile(String path, String name, String mimeType) async {
@@ -685,6 +991,13 @@ class _HomePageState extends State<HomePage> {
           index: _tabIndex,
           children: [
             _buildConvertPage(theme),
+            CompressTab(
+              onRecordHistory: _recordHistoryItem,
+              onPreviewFile: _previewCompressedFile,
+              onShareFile: _shareAnyFile,
+              onOpenExternally: _openAnyFileExternallyWithUri,
+              extractRequest: _extractRequest,
+            ),
             _buildHistoryPage(theme),
             _buildOpenFilePage(theme),
           ],
@@ -695,15 +1008,19 @@ class _HomePageState extends State<HomePage> {
         onDestinationSelected: (index) => setState(() => _tabIndex = index),
         destinations: [
           NavigationDestination(
-            icon: Icon(Icons.swap_horiz_rounded),
+            icon: const Icon(Icons.swap_horiz_rounded),
             label: strings.convertTab,
           ),
           NavigationDestination(
-            icon: Icon(Icons.history_rounded),
+            icon: const Icon(Icons.folder_zip_rounded),
+            label: strings.compressTab,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.history_rounded),
             label: strings.historyTab,
           ),
           NavigationDestination(
-            icon: Icon(Icons.folder_open_rounded),
+            icon: const Icon(Icons.folder_open_rounded),
             label: strings.openFilesTab,
           ),
         ],
@@ -1225,6 +1542,7 @@ class _HomePageState extends State<HomePage> {
             .where(
               (item) =>
                   item.displayName.toLowerCase().contains(query) ||
+                  (item.customLabel?.toLowerCase().contains(query) ?? false) ||
                   '${_formatLabel(item.fromFormat)} ${_formatLabel(item.toFormat)}'
                       .toLowerCase()
                       .contains(query),
@@ -1303,8 +1621,17 @@ class _HomePageState extends State<HomePage> {
         child: ListTile(
           minVerticalPadding: 12,
           leading: CircleAvatar(
-            backgroundColor: _formatColor(item.toFormat, scheme),
-            child: Icon(_formatIcon(item.toFormat), color: Colors.white),
+            backgroundColor:
+                item.customLabel != null
+                    ? scheme.secondary
+                    : _formatColor(item.toFormat, scheme),
+            child: Icon(
+              item.customLabel != null &&
+                      item.displayName.toLowerCase().endsWith('.zip')
+                  ? Icons.folder_zip_rounded
+                  : _formatIcon(item.toFormat),
+              color: Colors.white,
+            ),
           ),
           title: Text(
             item.displayName,
@@ -1315,10 +1642,11 @@ class _HomePageState extends State<HomePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                strings.conversionType(
-                  _formatLabel(item.fromFormat),
-                  _formatLabel(item.toFormat),
-                ),
+                item.customLabel ??
+                    strings.conversionType(
+                      _formatLabel(item.fromFormat),
+                      _formatLabel(item.toFormat),
+                    ),
               ),
               Text(
                 '${_formatDate(item.createdAt)} · ${_formatBytes(item.sizeBytes)}',

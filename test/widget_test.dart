@@ -101,6 +101,33 @@ void main() {
   );
 
   testWidgets(
+    'compress tab switches between compress targets and decompress mode',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const DocuOfflineApp());
+      await tester.tap(find.text('Compress'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Compress & extract offline'), findsOneWidget);
+      expect(find.text('Add files'), findsOneWidget);
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('PDF'), findsOneWidget);
+      expect(find.text('Image'), findsOneWidget);
+
+      await tester.tap(find.text('Decompress'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Select archive'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'macOS desktop tab layout renders cleanly',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 720);

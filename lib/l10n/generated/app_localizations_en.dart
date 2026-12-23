@@ -279,6 +279,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String get preview => 'Preview';
 
   @override
+  String get cropImage => 'Crop image';
+
+  @override
+  String get compressImage => 'Compress image';
+
+  @override
+  String get compressionPresets => 'Choose compression level';
+
+  @override
+  String get smallFile => 'Small file';
+
+  @override
+  String get smallFileDescription => 'More compression and a smaller file';
+
+  @override
+  String get balancedCompression => 'Balanced';
+
+  @override
+  String get balancedCompressionDescription => 'A balance between size and quality';
+
+  @override
+  String get highQualityCompression => 'High quality';
+
+  @override
+  String get highQualityCompressionDescription => 'Keep more image detail';
+
+  @override
+  String get compressingImage => 'Compressing image offline…';
+
+  @override
+  String get pngCompressionNote => 'PNG remains lossless; compression may not reduce every image\'s size.';
+
+  @override
+  String get imageEditFailed => 'This image could not be edited.';
+
+  @override
   String get previewError => 'This file could not be previewed.';
 
   @override
@@ -310,4 +346,198 @@ class AppLocalizationsEn extends AppLocalizations {
   String pageSize(String size, String pages) {
     return '$size · $pages';
   }
+
+  @override
+  String get compressTab => 'Compress';
+
+  @override
+  String get compressMode => 'Compress';
+
+  @override
+  String get decompressMode => 'Decompress';
+
+  @override
+  String get compressTitle => 'Compress & extract offline';
+
+  @override
+  String get compressSubtitle => 'Shrink files into archives, reduce PDF or image size, or extract existing archives.';
+
+  @override
+  String get compressTargetArchive => 'Archive';
+
+  @override
+  String get compressTargetPdf => 'PDF';
+
+  @override
+  String get compressTargetImage => 'Image';
+
+  @override
+  String get addFiles => 'Add files';
+
+  @override
+  String get addFilesSubtitle => 'Select one or multiple files to pack offline';
+
+  @override
+  String selectedFilesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '# files selected',
+      one: '# file selected',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get archiveFormat => 'Archive format';
+
+  @override
+  String get compressionLevel => 'Compression level';
+
+  @override
+  String get levelFast => 'Fast';
+
+  @override
+  String get levelBalanced => 'Balanced';
+
+  @override
+  String get levelMaximum => 'Maximum';
+
+  @override
+  String get archiveName => 'Archive name';
+
+  @override
+  String get protectWithPassword => 'Protect ZIP with password';
+
+  @override
+  String get archivePassword => 'ZIP password';
+
+  @override
+  String get compressNow => 'Compress now';
+
+  @override
+  String get compressingFiles => 'Compressing files offline…';
+
+  @override
+  String get compressingPdf => 'Compressing PDF offline…';
+
+  @override
+  String statusCompressingPdfPage(int page, int total) {
+    return 'Compressing PDF… Page $page/$total';
+  }
+
+  @override
+  String get pdfCompressionNote => 'Pages are rasterized offline at reduced resolution to shrink scanned or image-heavy PDFs.';
+
+  @override
+  String get selectPdfToCompress => 'Select PDF to compress';
+
+  @override
+  String get selectImageToCompress => 'Select JPG or PNG image';
+
+  @override
+  String sizeSavedSummary(String before, String after, int percent) {
+    return '$before → $after ($percent% smaller)';
+  }
+
+  @override
+  String sizeSummaryNoShrink(String before, String after) {
+    return '$before → $after';
+  }
+
+  @override
+  String get selectArchive => 'Select archive';
+
+  @override
+  String get selectArchiveSubtitle => 'Extract ZIP, TAR, TAR.GZ, TGZ, GZ, or BZ2 offline';
+
+  @override
+  String get extractingArchive => 'Extracting archive offline…';
+
+  @override
+  String get saveAllToFolder => 'Save all to folder';
+
+  @override
+  String savedFilesToFolder(int count) {
+    return 'Saved $count files to the selected folder.';
+  }
+
+  @override
+  String extractedSummary(int count, String size) {
+    return '$count files · $size extracted';
+  }
+
+  @override
+  String get archiveEmpty => 'This archive does not contain any files.';
+
+  @override
+  String get extractArchiveAction => 'Extract files';
+
+  @override
+  String get enterZipPassword => 'Enter ZIP password';
+
+  @override
+  String get incorrectZipPassword => 'Incorrect password. Please try again.';
+
+  @override
+  String get unlock => 'Unlock';
+
+  @override
+  String get gzipSingleFileHint => 'GZIP compresses 1 file at a time. Select 1 file or choose ZIP / TAR.GZ.';
+
+  @override
+  String get compressFailed => 'Compression failed. Check the selected files and try again.';
+
+  @override
+  String get extractFailed => 'Could not extract this archive. The file may be corrupted or unsupported.';
+
+  @override
+  String get saveFolderFailed => 'Could not save files to the selected folder.';
+
+  @override
+  String get sizeDirectionReduce => 'Reduce size';
+
+  @override
+  String get sizeDirectionIncrease => 'Increase size';
+
+  @override
+  String get reduceByPreset => 'Preset';
+
+  @override
+  String get reduceByTargetSize => 'Target size';
+
+  @override
+  String get targetSizeLabel => 'Target size';
+
+  @override
+  String get targetUnitKb => 'KB';
+
+  @override
+  String get targetUnitMb => 'MB';
+
+  @override
+  String get enterValidTargetSize => 'Enter a valid positive target size.';
+
+  @override
+  String get increaseScaleLabel => 'Resolution scale';
+
+  @override
+  String get optionalMinSize => 'Minimum target size (optional)';
+
+  @override
+  String get increasingSize => 'Increasing file size offline…';
+
+  @override
+  String get reduceSizeNow => 'Reduce size';
+
+  @override
+  String get increaseSizeNow => 'Increase size';
+
+  @override
+  String sizeIncreasedSummary(String before, String after, int percent) {
+    return '$before → $after ($percent% larger)';
+  }
+
+  @override
+  String get imageUpscaleNote => 'Upscales resolution and saves at maximum quality to increase file size without corrupting the image.';
 }
