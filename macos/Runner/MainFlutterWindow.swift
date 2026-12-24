@@ -60,6 +60,7 @@ class MainFlutterWindow: NSWindow {
       let request = VNRecognizeTextRequest()
       request.recognitionLevel = .accurate
       request.usesLanguageCorrection = true
+      request.minimumTextHeight = 0.012
 
       let handler = VNImageRequestHandler(url: fileUrl, options: [:])
       do {

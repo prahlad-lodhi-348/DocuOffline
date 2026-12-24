@@ -37,6 +37,37 @@ void main() {
     }
   });
 
+  test('normalizes OCR text and removes adjacent duplicates', () {
+    final normalized = ConverterService.normalizeRecognizedText([
+      '  Invoice   number  ',
+      'Invoice number',
+      '',
+      'Total: 125',
+    ]);
+
+    expect(normalized, ['Invoice number', 'Total: 125']);
+  });
+
+  test('prefers OCR for sparse PDF text and keeps stronger embedded text', () {
+    final sparse = ConverterService.choosePreferredPdfText(
+      ['Page'],
+      ['Client Name', 'Invoice number 1042', 'Total: 125'],
+    );
+    expect(sparse, ['Client Name', 'Invoice number 1042', 'Total: 125']);
+
+    final searchable = ConverterService.choosePreferredPdfText(
+      [
+        'Annual report',
+        'Revenue increased across all regions during the current year.',
+      ],
+      ['Annual report'],
+    );
+    expect(searchable, [
+      'Annual report',
+      'Revenue increased across all regions during the current year.',
+    ]);
+  });
+
   test('converts plain text to DOCX and PDF entirely offline', () async {
     final directory = await Directory.systemTemp.createTemp('docuoffline_');
     addTearDown(() => directory.delete(recursive: true));

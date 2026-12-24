@@ -29,6 +29,72 @@ class ConverterService implements Converter {
 
   OcrEngine get _engine => _ocrEngine ??= OcrEngine.create();
 
+  static List<String> normalizeRecognizedText(List<String> lines) {
+    final normalized = <String>[];
+    for (final rawLine in lines) {
+      final line =
+          rawLine
+              .replaceAll('\r\n', '\n')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+      if (line.isEmpty || (normalized.isNotEmpty && normalized.last == line)) {
+        continue;
+      }
+      normalized.add(line);
+    }
+    return normalized;
+  }
+
+  static List<String> choosePreferredPdfText(
+    List<String> extracted,
+    List<String> recognized,
+  ) {
+    final embedded = normalizeRecognizedText(extracted);
+    final ocr = normalizeRecognizedText(recognized);
+    if (ocr.isEmpty) return embedded;
+    if (embedded.isEmpty) return ocr;
+
+    final embeddedText = embedded.join('\n');
+    final ocrText = ocr.join('\n');
+    final embeddedScore = _textQualityScore(embeddedText);
+    final ocrScore = _textQualityScore(ocrText);
+    final embeddedLength = _alphanumericLength(embeddedText);
+    final ocrLength = _alphanumericLength(ocrText);
+
+    if ((embeddedLength < 40 &&
+            ocrLength >= embeddedLength * 0.75 &&
+            ocrScore >= embeddedScore) ||
+        (ocrScore > embeddedScore * 1.15 &&
+            ocrLength >= embeddedLength * 0.75)) {
+      return ocr;
+    }
+    return embedded;
+  }
+
+  static int _alphanumericLength(String text) =>
+      RegExp(r'[^\W_]', unicode: true).allMatches(text).length;
+
+  static double _textQualityScore(String text) {
+    final normalized = text.trim();
+    if (normalized.isEmpty) return 0;
+    final alphanumeric = _alphanumericLength(normalized);
+    final wordCount =
+        normalized
+            .split(RegExp(r'\s+'))
+            .where((word) => word.isNotEmpty)
+            .length;
+    final suspicious =
+        RegExp(
+          r'[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F]',
+        ).allMatches(normalized).length;
+    final printable =
+        normalized.runes
+            .where((rune) => rune >= 32 || rune == 10 || rune == 13)
+            .length;
+    final printableRatio = printable == 0 ? 0.0 : printable / normalized.length;
+    return alphanumeric + wordCount * 2 + printableRatio * 20 - suspicious * 20;
+  }
+
   @override
   bool canConvert(ConversionFormat from, ConversionFormat to) {
     return switch (from) {
@@ -156,16 +222,15 @@ class ConverterService implements Converter {
     void Function(String) onStatus,
   ) async {
     onStatus('recognizing_image');
-    return _engine.recognizeImage(input.path);
+    final paragraphs = await _engine.recognizeImage(input.path);
+    return normalizeRecognizedText(paragraphs);
   }
 
   Future<List<String>> _readText(String path) async {
     final contents = await File(path).readAsString();
-    return contents
-        .split(RegExp(r'\r?\n'))
-        .map((line) => line.trim())
-        .where((line) => line.isNotEmpty)
-        .toList();
+    return normalizeRecognizedText(
+      contents.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n'),
+    );
   }
 
   Future<List<String>> _readPdf(
@@ -194,15 +259,23 @@ class ConverterService implements Converter {
         onStatus('extracting_page|$pageNumber|$totalPages');
         final page = document.pages[index];
         final text = await page.loadText();
-        var pageParagraphs =
-            text.fullText
-                .split(RegExp(r'\r?\n'))
-                .map((line) => line.trim())
-                .where((line) => line.isNotEmpty)
-                .toList();
-        if (pageParagraphs.isEmpty) {
+        final embeddedParagraphs = normalizeRecognizedText(
+          text.fullText
+              .replaceAll('\r\n', '\n')
+              .replaceAll('\r', '\n')
+              .split('\n'),
+        );
+        var pageParagraphs = embeddedParagraphs;
+        final shouldRunOcr =
+            embeddedParagraphs.isEmpty ||
+            _alphanumericLength(embeddedParagraphs.join('\n')) < 40;
+        if (shouldRunOcr) {
           onStatus('ocr_page|$pageNumber|$totalPages');
-          pageParagraphs = await _ocrPdfPage(page, tempDir, pageNumber);
+          final recognized = await _ocrPdfPage(page, tempDir, pageNumber);
+          pageParagraphs = choosePreferredPdfText(
+            embeddedParagraphs,
+            recognized,
+          );
         }
         pages.add(pageParagraphs);
       }
@@ -232,7 +305,8 @@ class ConverterService implements Converter {
     );
     try {
       await tempFile.writeAsBytes(png, flush: true);
-      return _engine.recognizeImage(tempFile.path);
+      final recognized = await _engine.recognizeImage(tempFile.path);
+      return normalizeRecognizedText(recognized);
     } finally {
       if (await tempFile.exists()) await tempFile.delete();
     }

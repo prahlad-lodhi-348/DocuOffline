@@ -35,21 +35,23 @@ class MobileMlKitOcrEngine implements OcrEngine {
     }
 
     final sortedBlocks = [...result.blocks]..sort((a, b) {
-        final topCompare = a.boundingBox.top.compareTo(b.boundingBox.top);
-        if (topCompare != 0) return topCompare;
-        return a.boundingBox.left.compareTo(b.boundingBox.left);
-      });
+      final topCompare = a.boundingBox.top.compareTo(b.boundingBox.top);
+      if (topCompare != 0) return topCompare;
+      return a.boundingBox.left.compareTo(b.boundingBox.left);
+    });
 
     final paragraphs = <String>[];
     for (final block in sortedBlocks) {
       final sortedLines = [...block.lines]..sort((a, b) {
-          final topCompare = a.boundingBox.top.compareTo(b.boundingBox.top);
-          if (topCompare != 0) return topCompare;
-          return a.boundingBox.left.compareTo(b.boundingBox.left);
-        });
+        final topCompare = a.boundingBox.top.compareTo(b.boundingBox.top);
+        if (topCompare != 0) return topCompare;
+        return a.boundingBox.left.compareTo(b.boundingBox.left);
+      });
       final joined = sortedLines
           .map((line) => line.text.trim())
           .where((text) => text.isNotEmpty)
+          .map((text) => text.replaceAll(RegExp(r'\s+'), ' ').trim())
+          .toSet()
           .join(' ');
       if (joined.isNotEmpty) {
         paragraphs.add(joined);
@@ -62,7 +64,7 @@ class MobileMlKitOcrEngine implements OcrEngine {
 /// macOS implementation backed by Apple Vision via MethodChannel.
 class MacosOcrEngine implements OcrEngine {
   MacosOcrEngine([MethodChannel? channel])
-      : _channel = channel ?? const MethodChannel('docuoffline/ocr');
+    : _channel = channel ?? const MethodChannel('docuoffline/ocr');
 
   final MethodChannel _channel;
 
